@@ -159,6 +159,19 @@ Back to private: `tailscale funnel reset`, then `tailscale serve --bg 5000`.
 
 - Containers restart by themselves (`restart: unless-stopped`) once Docker
   Desktop starts, which is when you sign in to Windows.
+- **Watchdog:** `selfhost\watchdog.ps1`, run every 5 minutes by a scheduled
+  task, recreates the web container when the site stops answering while Docker
+  is up. That is the fix for Docker's port forward breaking after WSL or Docker
+  Desktop restarts (a Windows Update to WSL did this on 12/11/2026: containers
+  running, site giving "empty reply", Funnel 502). By hand:
+  `docker compose up -d --force-recreate web`. It logs to
+  `selfhost\watchdog.log`. Register it once, in PowerShell from the repo:
+  ```powershell
+  $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PWD\selfhost\watchdog.ps1`""
+  $t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+  Register-ScheduledTask -TaskName "FantasyStreams Watchdog" -Action $a -Trigger $t -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew)
+  ```
+  Remove it with `Unregister-ScheduledTask -TaskName "FantasyStreams Watchdog"`.
 - Windows > Settings > System > Power: set sleep to **Never** when plugged in,
   if you want the app reachable at any hour.
 - **Backups:** `docker compose run --rm backup` writes a dated dump to

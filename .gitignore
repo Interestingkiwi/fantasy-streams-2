@@ -23,3 +23,5 @@ export_postgres.py
 
 # Self-hosting: database dumps
 selfhost/backups/
+selfhost/watchdog.log
+selfhost/watchdog.last
