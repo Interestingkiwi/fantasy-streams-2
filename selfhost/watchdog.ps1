@@ -58,7 +58,9 @@ Write-Log 'Site not answering on 127.0.0.1:5000 - recreating the web container.'
 Set-Content -Path $Stamp -Value (Get-Date -Format o)
 Push-Location $Repo
 try {
-    $out = docker compose up -d --force-recreate web 2>&1 | Out-String
+    # Through cmd so Windows PowerShell 5.1 doesn't wrap Docker's progress
+    # output (stderr) as red error records in the log.
+    $out = cmd /c "docker compose up -d --force-recreate web 2>&1" | Out-String
     Write-Log ("docker compose: " + $out.Trim())
 } finally {
     Pop-Location
