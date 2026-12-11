@@ -20,3 +20,6 @@ __pycache__/
 
 # Other
 export_postgres.py
+
+# Self-hosting: database dumps
+selfhost/backups/
