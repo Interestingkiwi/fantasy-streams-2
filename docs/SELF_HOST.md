@@ -1,9 +1,10 @@
 # Self-hosting Fantasy Streams on a Windows desktop
 
 Moves Fantasy Streams off Render onto one Windows desktop, for personal use.
-Nothing is public: the app listens on the desktop only, and phones and laptops
-reach it through Tailscale, a private network only your own signed-in devices
-join, with real HTTPS.
+The app listens on the desktop only. Phones and laptops reach it through
+Tailscale with real HTTPS: privately with Tailscale Serve (only your own
+signed-in devices), or publicly with Tailscale Funnel (anyone with the link) -
+see step 6.
 
 What replaces what:
 
@@ -131,6 +132,28 @@ restarts. On the phone, with Tailscale connected, open
   so this only matters once access is granted.
 
 After editing `.env.selfhost`, apply it with `docker compose up -d`.
+
+### Or: open to anyone (Tailscale Funnel)
+
+Serve reaches only your own Tailscale devices. **Funnel** puts the same
+address on the public internet, so anyone with the link can open it without
+installing Tailscale, and anyone can sign up for an account. Nothing else
+changes: same https address, same Yahoo callback, same cookies.
+
+```powershell
+tailscale funnel --bg 5000        # replaces the Serve above on port 443
+tailscale funnel status
+```
+
+The first time, it prints a login.tailscale.com link to allow Funnel for
+this machine; open it, approve, and run the command again. A new public name
+can take a few minutes to resolve.
+
+Before turning it on, check `.env.selfhost`: `APP_ENV=production` (debug
+off, Secure cookies) and no `DEV_BACKDOOR_PASS`. The database stays on
+127.0.0.1 only; Funnel exposes the web app and nothing else.
+
+Back to private: `tailscale funnel reset`, then `tailscale serve --bg 5000`.
 
 ## 7. Keep it running
 

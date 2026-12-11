@@ -86,8 +86,9 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
 
 - **Moving off Render to a self-hosted desktop** (12/11/2026, in progress).
   Personal use only: Docker Compose on the author's Windows desktop (Postgres,
-  gunicorn, and `selfhost/scheduler.py` in place of the Render cron), reached
-  privately through Tailscale Serve. Render stays up until the switch is
+  gunicorn, and `selfhost/scheduler.py` in place of the Render cron), live
+  since 12/11 and public through Tailscale Funnel (the author's choice:
+  strangers signing up is acceptable). Render stays up until the switch is
   verified, then is shut down. Runbook: `docs/SELF_HOST.md`.
 
 ## Tech stack
