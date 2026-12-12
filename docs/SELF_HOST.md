@@ -167,10 +167,12 @@ Back to private: `tailscale funnel reset`, then `tailscale serve --bg 5000`.
   `docker compose up -d --force-recreate web`. It logs to
   `selfhost\watchdog.log`. Register it once, in PowerShell from the repo:
   ```powershell
-  $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PWD\selfhost\watchdog.ps1`""
+  $a = New-ScheduledTaskAction -Execute wscript.exe -Argument "`"$PWD\selfhost\watchdog.vbs`""
   $t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
   Register-ScheduledTask -TaskName "FantasyStreams Watchdog" -Action $a -Trigger $t -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew)
   ```
+  `watchdog.vbs` starts the script with no window; pointing the task at
+  powershell.exe directly flashes a console every 5 minutes.
   Remove it with `Unregister-ScheduledTask -TaskName "FantasyStreams Watchdog"`.
 - Windows > Settings > System > Power: set sleep to **Never** when plugged in,
   if you want the app reachable at any hour.
