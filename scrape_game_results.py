@@ -66,11 +66,10 @@ simply be run again.
 
 Author - Jason Druckenmiller
 Created - 9/8/2026
-Updated - 10/1/2026
+Updated - 12/19/2026
 """
 
 import argparse
-import json
 import logging
 import time
 from datetime import date, timedelta
@@ -78,6 +77,7 @@ from datetime import date, timedelta
 import requests
 
 from db import engine, text
+import nhl_stats_query
 
 log = logging.getLogger(__name__)
 
@@ -104,8 +104,10 @@ PAGE_CEILING = 10000
 # five rows a week, because a player appears in several games in a window and
 # those rows tie with each other. (playerId, gameId) is the table's own primary
 # key and settles every tie.
-STABLE_SORT = json.dumps([{'property': 'playerId', 'direction': 'ASC'},
-                          {'property': 'gameId', 'direction': 'ASC'}])
+#
+# Built by `nhl_stats_query`, which writes the compact JSON and the date filter
+# the API has insisted on since 12/18/2026 - anything else is a 400.
+STABLE_SORT = nhl_stats_query.sort('playerId', 'gameId')
 
 # Days per query. A week of skater rows is about 1,950, so this leaves a wide
 # margin under the ceiling while keeping the request count reasonable.
@@ -170,8 +172,7 @@ FACEOFFS = {
 TEAM_PP_COLUMN = 'teamPpTimeOnIce'
 
 # A team report has no playerId; (teamId, gameId) is its unique key.
-TEAM_SORT = json.dumps([{'property': 'teamId', 'direction': 'ASC'},
-                        {'property': 'gameId', 'direction': 'ASC'}])
+TEAM_SORT = nhl_stats_query.sort('teamId', 'gameId')
 
 GOALIE = {
     'goalieFullName': 'fullName',
@@ -299,8 +300,7 @@ def _fetch_window(kind, start, end, kind_path=None, sort=STABLE_SORT):
         params = {
             'isAggregate': 'false', 'isGame': 'true',
             'start': offset, 'limit': PAGE,
-            'cayenneExp': (f'gameDate>="{start}" and gameDate<="{end}" '
-                           f'and gameTypeId=2'),
+            'cayenneExp': nhl_stats_query.date_range(start, end),
             'factCayenneExp': 'gamesPlayed>=1',
             'sort': sort,
         }

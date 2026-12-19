@@ -42,7 +42,7 @@ Two exclusions, both on purpose and both overridable:
 
 Author - Jason Druckenmiller
 Created - 9/27/2026
-Updated - 9/27/2026
+Updated - 12/19/2026
 """
 
 import argparse
@@ -53,6 +53,7 @@ from collections import defaultdict
 import requests
 
 from db import fetch_all
+import nhl_stats_query
 
 REPORT_URL = 'https://api.nhle.com/stats/rest/en/team/{report}'
 TIMEOUT = 30
@@ -88,13 +89,11 @@ Z_10TH = -1.2816
 
 def fetch(report, season, side=None):
     """A team report for one regular season, optionally home or road only."""
-    cayenne = f'seasonId={season} and gameTypeId=2'
-    if side:
-        cayenne += f' and homeRoad="{side}"'
     response = requests.get(
         REPORT_URL.format(report=report),
         params={'isAggregate': 'false', 'isGame': 'false', 'start': 0, 'limit': 50,
-                'cayenneExp': cayenne},
+                'sort': nhl_stats_query.sort('teamId'),
+                'cayenneExp': nhl_stats_query.season(season, home_road=side)},
         timeout=TIMEOUT)
     response.raise_for_status()
     return response.json().get('data', [])

@@ -13,7 +13,7 @@ guard can be exercised deterministically.
 
 Author - Jason Druckenmiller
 Created - 9/8/2026
-Updated - 10/1/2026
+Updated - 12/19/2026
 """
 
 import os
@@ -46,7 +46,10 @@ class StubResponse:
 def stub_api(rows_by_window, calls=None):
     """A requests.get that pages a fixed set of rows per date window."""
     def get(url, params=None, timeout=None):
-        window = (params['cayenneExp'].split('"')[1], params['cayenneExp'].split('"')[3])
+        # gameDate<="END 23:59:59" and gameDate>="START" - nhl.com's order,
+        # the only one the API accepts since 12/18/2026.
+        quoted = params['cayenneExp'].split('"')
+        window = (quoted[3], quoted[1].split()[0])
         rows = rows_by_window.get(window, [])
         if calls is not None:
             calls.append((url, window, params['start']))
@@ -129,6 +132,22 @@ try:
     check("...tie-broken on the full key, not just playerId",
           'playerId' in (sent[0].get('sort') or '')
           and 'gameId' in (sent[0].get('sort') or ''), sent[0].get('sort'))
+    # Since 12/18/2026 the API refuses any query not written the way nhl.com
+    # writes it, with a 400 - every night failed until these matched.
+    check("...as compact JSON (spaced JSON is a 400)",
+          sent[0].get('sort') == '[{"property":"playerId","direction":"ASC"},'
+                                 '{"property":"gameId","direction":"ASC"}]',
+          sent[0].get('sort'))
+    check("dates in nhl.com's form: end with its time first, then start",
+          sent[0].get('cayenneExp') == 'gameDate<="2026-01-18 23:59:59" and '
+                                       'gameDate>="2026-01-12" and gameTypeId=2',
+          sent[0].get('cayenneExp'))
+    import nhl_stats_query as q
+    check("a season, and a venue split after the game type",
+          q.season(20262027) == 'gameTypeId=2 and seasonId<=20262027 and seasonId>=20262027'
+          and q.season(20262027, 'H') == ('gameTypeId=2 and homeRoad="H" and '
+                                          'seasonId<=20262027 and seasonId>=20262027'),
+          (q.season(20262027), q.season(20262027, 'H')))
 finally:
     sgr.requests.get = original_get
 

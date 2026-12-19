@@ -84,6 +84,13 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
   and ranks the season's trades by how one-sided they were. See *Season
   History: trade results*.
 
+- **Moving off Render to a self-hosted desktop** (12/11/2026, in progress).
+  Personal use only: Docker Compose on the author's Windows desktop (Postgres,
+  gunicorn, and `selfhost/scheduler.py` in place of the Render cron), live
+  since 12/11 and public through Tailscale Funnel (the author's choice:
+  strangers signing up is acceptable). Render stays up until the switch is
+  verified, then is shut down. Runbook: `docs/SELF_HOST.md`.
+
 ## Tech stack
 
 - **Backend:** Python 3.14, Flask 3.1, blueprint routing, SQLAlchemy 2.0 (Core, not ORM)
@@ -110,6 +117,8 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
 | `yahoo_auth.py` | Yahoo OAuth2 client — consent URL, code exchange, token refresh, authenticated API calls (see *Auth* below) |
 | `config.py` | `Config` from env + `check_config()` fail-fast at startup |
 | `schema.py` | Idempotent DDL for the admin + per-league tables; runs at startup (`SKIP_SCHEMA_INIT=1` to bypass) |
+| `Dockerfile` / `docker-compose.yml` | Self-hosting: `db`, `web`, `nightly`, plus `render-pull` and `backup` tools. Settings from `.env.selfhost` (template `selfhost/env.example`). See `docs/SELF_HOST.md` |
+| `selfhost/scheduler.py` | The self-hosted nightly job: `nightly_update.py --catch-up` at start and at 08:30 UTC, checking the clock each minute so a sleeping desktop catches up on waking |
 | `jobs.py` / `worker.py` | `enqueue()` — RQ when `REDIS_URL` is set, background thread when it isn't |
 | `nightly_update.py` | The nightly NHL scrape: last night's results, then every team-strength window. Gated on the season having started; deployed as a Render cron |
 | `routes/draft_routes.py` | `/draft-prep/` page + JSON APIs: `/api/available-stats`, `/api/projections`, `/api/rank-players` (POST), `/api/playoff-schedule` (POST), `/api/export` (POST, returns an `.xlsx`) |
@@ -158,6 +167,7 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
 | `matchup_weights.py` | Weights each category by how much it is still in doubt, and iterates a week's lineups against them. See *Lineups* below |
 | `manager_profiles.py` | Classifies an opponent's add/drop style from their real transaction history. See *Lineups* below |
 | `opponent_strength.py` | Per-category nudge for which NHL team a player is facing. See *Lineups* below |
+| `nhl_stats_query.py` | The only query shapes `api.nhle.com/stats/rest` accepts since 12/18/2026 (sort, date range, season); every caller builds its query here. See *Per-game results* |
 | `scrape_team_stats.py` | Scrapes every team's strength and home/road splits into `team_stats`; feeds `opponent_strength.py` |
 | `derive_venue_prior.py` | Re-measures home ice's long-run size (`VENUE_PRIOR`) and how fast a season's own split overrides it. Not a job — it prints constants to copy by hand. See *Home ice* |
 | `scrape_game_results.py` | Nightly per-game player results into `player_game_stats` from five NHL.com reports (summary, realtime, time on ice incl. power play, faceoffs, goalies); also backfills any historical range (`--pp-only` / `--faceoffs-only` for just those columns) |
@@ -557,7 +567,10 @@ logs why and exits 0 — a job that failed every night until October would train
 its own alerts to be ignored by the time they mattered. Opening night is read
 from `nhl_schedule` rather than hardcoded, the same way `season_config` reads
 the season length. 2026-27 opens **2026-09-29**, so the first run that does any
-work is the morning of the 30th. `--force` overrides the gate for backfills.
+work is the morning of the 30th. `--force` overrides the gate for backfills. `--catch-up` scrapes every night
+since the latest in `player_game_stats` through the target in one range - for
+a self-hosted machine that can be asleep at 08:30, where a missed night would
+otherwise never be scraped (`fill_missing` only refills rows that exist).
 
 One trap this exposed: `scrape_team_stats.team_codes()` asked the standings
 endpoint for *today*, which returns nothing before a season has been played —
@@ -645,6 +658,13 @@ every night re-fetch the season. A team's PP time is not on the list: a game
 without a power play is None by right. **Locally, 2025-26 lacks the 10/1
 columns** — the card reads only the latest season, so it does not matter; a
 full re-scrape of that range would fill them.
+
+**Since 12/18/2026 the API answers only queries written as nhl.com writes
+them** - compact sort JSON, `gameDate<="END 23:59:59" and gameDate>="START"`,
+`seasonId<=S and seasonId>=S`, and a sort tiebreaker that suits the report -
+and refuses anything else with a 400 `Unsupported request (...)`. Two nights
+went unscraped before it was found. Every stats-API query is built by
+`nhl_stats_query.py`, whose docstring has the rules; build new ones there.
 
 **Two ways this endpoint corrupts data silently, both hit during the port.**
 

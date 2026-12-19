@@ -11,7 +11,7 @@ connection and reads it directly.
 
 Author - Jason Druckenmiller
 Created - 9/6/2026
-Updated - 10/5/2026
+Updated - 12/11/2026
 """
 
 import logging
@@ -47,7 +47,7 @@ class Config:
     # along on the top-level redirect back from Yahoo OAuth.
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
-    SESSION_COOKIE_SECURE = IS_PRODUCTION
+    SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", IS_PRODUCTION)
 
     # url_for(..., _external=True) scheme - https in prod, http for localhost.
     PREFERRED_URL_SCHEME = "https" if IS_PRODUCTION else "http"
@@ -85,6 +85,14 @@ class Config:
     # When the terms were last revised - shown on /terms. Not today's date:
     # "Last Updated" has to stay put until the text actually changes.
     TOS_UPDATED = "December 12, 2025"
+
+    # Behind a reverse proxy on the same machine (Tailscale Serve, Caddy) the
+    # app sees plain http from 127.0.0.1. TRUST_PROXY=1 reads the scheme, host
+    # and client address from the proxy's X-Forwarded-* headers instead
+    # (werkzeug ProxyFix, one hop). Leave off when nothing sits in front - the
+    # headers are then whatever the client chose to send. Render's proxy was
+    # never trusted this way; YAHOO_REDIRECT_URI covered the one URL it built.
+    TRUST_PROXY = _bool("TRUST_PROXY", False)
 
     # Background jobs (Phase 2+). Unset -> league sync runs inline.
     REDIS_URL = os.getenv("REDIS_URL") or None

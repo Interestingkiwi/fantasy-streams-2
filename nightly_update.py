@@ -4,6 +4,7 @@ The nightly NHL update: last night's results, then every team-strength window.
     python nightly_update.py               # yesterday
     python nightly_update.py --date 2026-10-05
     python nightly_update.py --force       # ignore the season gate
+    python nightly_update.py --catch-up    # every night since the last one scraped
 
 Runs `scrape_game_results` for one date and then `scrape_team_stats` for all
 six windows, in that order - the team windows are rolled up from games that
@@ -31,12 +32,20 @@ would be the wrong trade. Deployed as a Render cron service - see
 `render.yaml`. The RQ path in `jobs.py` stays for the Phase 2 league sync,
 which really is triggered by users and really does need dedup.
 
+**`--catch-up` is for a machine that is not always on** (self-hosting, see
+`docs/SELF_HOST.md`). Render's cron never missed a night; a desktop asleep at
+08:30 UTC does, and a missed night is never scraped again - `fill_missing`
+only re-scrapes rows that exist. With `--catch-up` the results are scraped from
+the night after the latest one in `player_game_stats` through the target, in
+one range, then team stats, lines and injuries once as usual. Nothing missed
+means exactly the one night. `selfhost/scheduler.py` always runs this way.
+
 Exit codes: 0 on success or a deliberate no-op, 1 on failure - so a cron
 alerting on non-zero does not fire every night before the season starts.
 
 Author - Jason Druckenmiller
 Created - 9/8/2026
-Updated - 10/5/2026
+Updated - 12/11/2026
 """
 
 import argparse
@@ -88,8 +97,42 @@ def should_run(target, opening):
     return target >= opening
 
 
-def run(target, force=False):
-    """Scrape one night. Returns True if it did work, False if it stood down."""
+def latest_scraped():
+    """The latest night in player_game_stats, as a `date`, or None if empty."""
+    with engine.connect() as conn:
+        row = conn.execute(text(
+            'SELECT max("gameDate") AS latest FROM player_game_stats')).fetchone()
+    if not row or not row.latest:
+        return None
+    try:
+        return date.fromisoformat(str(row.latest)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def catch_up_start(target, latest, opening):
+    """
+    The first night `--catch-up` scrapes when the job runs for `target`.
+
+    The night after the latest one already scraped, never before opening night
+    and never after `target` itself - so a job that missed nothing scrapes just
+    `target`, as a plain run does. With nothing scraped yet it starts at
+    opening night; with no schedule, at `target` (the gate decides the rest).
+    """
+    if latest is None:
+        start = opening or target
+    else:
+        start = latest + timedelta(days=1)
+    if opening is not None:
+        start = max(start, opening)
+    return min(start, target)
+
+
+def run(target, force=False, catch_up=False):
+    """
+    Scrape one night, or with `catch_up` every night missed through it.
+    Returns True if it did work, False if it stood down.
+    """
     opening = season_first_game()
 
     if not force and not should_run(target, opening):
@@ -103,9 +146,13 @@ def run(target, force=False):
         return False
 
     stamp = target.isoformat()
-    log.info("Nightly update for %s", stamp)
+    first = catch_up_start(target, latest_scraped(), opening) if catch_up else target
+    if first < target:
+        log.info("Nightly update for %s, catching up from %s", stamp, first)
+    else:
+        log.info("Nightly update for %s", stamp)
 
-    games = scrape_game_results.run(stamp, stamp)
+    games = scrape_game_results.run(first.isoformat(), stamp)
     log.info("Game results: %d rows.", games)
 
     # Columns collected after a deployment went live (faceoffs from 9/30/2026,
@@ -143,6 +190,9 @@ def main():
                                        "Defaults to yesterday.")
     parser.add_argument("--force", action="store_true",
                         help="Run even before the season has started.")
+    parser.add_argument("--catch-up", action="store_true",
+                        help="Also scrape every night missed since the latest "
+                             "one in player_game_stats.")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO,
@@ -152,7 +202,7 @@ def main():
               else date.today() - timedelta(days=1))
 
     try:
-        run(target, force=args.force)
+        run(target, force=args.force, catch_up=args.catch_up)
     except Exception:                                       # noqa: BLE001
         # Non-zero so a cron alert fires on a real failure - and only then,
         # since standing down before the season is a success.

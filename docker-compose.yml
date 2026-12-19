@@ -1,0 +1,97 @@
+# Fantasy Streams on your own machine - personal use, not public.
+# Walkthrough: docs/SELF_HOST.md.
+#
+#   docker compose up -d --build        # database, web app, nightly update
+#   docker compose logs -f nightly      # watch a nightly run
+#
+# Settings and secrets come from .env.selfhost (copy selfhost/env.example;
+# git-ignored). The web app is published on 127.0.0.1 only, so nothing off
+# this machine reaches it unless you put Tailscale Serve (or another proxy)
+# in front - see the doc.
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    env_file: .env.selfhost
+    environment:
+      POSTGRES_USER: fantasy_streams
+      POSTGRES_DB: fantasy_streams
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./selfhost/backups:/backups
+    # Reachable from this machine only, on 5433 so it never collides with a
+    # dev Postgres on 5432. Lets the preseason pipeline write to it.
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fantasy_streams -d fantasy_streams"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env.selfhost
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${FS_BIND:-127.0.0.1}:5000:5000"
+
+  nightly:
+    build: .
+    restart: unless-stopped
+    env_file: .env.selfhost
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "selfhost/scheduler.py"]
+
+  # --- One-off tools: `docker compose run --rm <name>` ---------------------
+  # They only start when named (profile "tools").
+
+  # Copy Render's database here, once, at the switch-over. Reads
+  # RENDER_DATABASE_URL from .env.selfhost, keeps the dump in
+  # selfhost/backups/, and replaces this database's tables with Render's.
+  render-pull:
+    image: postgres:18
+    profiles: ["tools"]
+    env_file: .env.selfhost
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./selfhost/backups:/backups
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        : "$${RENDER_DATABASE_URL:?set RENDER_DATABASE_URL in .env.selfhost}"
+        f=/backups/render-$$(date +%Y%m%d-%H%M).dump
+        echo "Dumping Render to $$f"
+        pg_dump "$$RENDER_DATABASE_URL" -Fc --no-owner --no-acl -f "$$f"
+        echo "Restoring into the local database"
+        pg_restore --clean --if-exists --no-owner --no-acl -d "$$DATABASE_URL" "$$f"
+        echo "Done. Tables:"
+        psql "$$DATABASE_URL" -c '\dt+'
+
+  # A dated dump of the local database into selfhost/backups/.
+  backup:
+    image: postgres:18
+    profiles: ["tools"]
+    env_file: .env.selfhost
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./selfhost/backups:/backups
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        f=/backups/fantasy-streams-$$(date +%Y%m%d-%H%M).dump
+        pg_dump "$$DATABASE_URL" -Fc -f "$$f"
+        echo "Wrote $$f"
+
+volumes:
+  pgdata:

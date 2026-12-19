@@ -42,7 +42,7 @@ Run from the repo root; it uses the web app's `db.py`, not the pipeline's.
 
 Author - Jason Druckenmiller
 Created - 9/8/2026
-Updated - 9/8/2026
+Updated - 12/19/2026
 """
 
 import argparse
@@ -52,6 +52,7 @@ from datetime import date, timedelta
 import requests
 
 from db import engine, text
+import nhl_stats_query
 
 log = logging.getLogger(__name__)
 
@@ -157,11 +158,20 @@ def team_codes(on_date):
 
 
 def fetch_summary(cayenne):
-    """The team summary rows for a cayenne filter expression."""
+    """
+    The team summary rows for a cayenne filter expression, built by
+    `nhl_stats_query`.
+
+    Since 12/18/2026 the API needs a sort, and refuses the wrong tiebreaker:
+    a season sorts on teamId, a date-range aggregate on franchiseId.
+    """
     params = {'isAggregate': 'false', 'isGame': 'false', 'start': 0,
-              'limit': 50, 'cayenneExp': cayenne}
+              'limit': 50, 'cayenneExp': cayenne,
+              'sort': nhl_stats_query.sort('teamId')}
     if 'gameDate' in cayenne:
         params['isAggregate'] = 'true'
+        params['isGame'] = 'true'
+        params['sort'] = nhl_stats_query.sort('franchiseId')
 
     response = requests.get(SUMMARY_URL, params=params, timeout=TIMEOUT)
     response.raise_for_status()
@@ -231,13 +241,13 @@ def run(season=None, week_end=None, skip_week=False, skip_splits=False):
     log.info('Resolved %d team codes from the standings on %s.',
              len(codes), standings_date)
 
-    rows = collect(f'seasonId={season} and gameTypeId=2', codes, 'season')
+    rows = collect(nhl_stats_query.season(season), codes, 'season')
     log.info('Season %s: %d teams.', season, len(rows))
 
     if not skip_splits:
         for side, window in (('H', 'season-home'), ('R', 'season-road')):
             split = collect(
-                f'seasonId={season} and gameTypeId=2 and homeRoad="{side}"',
+                nhl_stats_query.season(season, home_road=side),
                 codes, window)
             log.info('%s: %d teams.', window, len(split))
             rows += split
@@ -246,8 +256,7 @@ def run(season=None, week_end=None, skip_week=False, skip_splits=False):
         for weeks, window in ((1, 'last-1w'), (2, 'last-2w'), (4, 'last-4w')):
             span_start = week_end - timedelta(days=7 * weeks - 1)
             form = collect(
-                f'gameDate>="{span_start}" and gameDate<="{week_end}" '
-                f'and gameTypeId=2', codes, window)
+                nhl_stats_query.date_range(span_start, week_end), codes, window)
             log.info('%s (%s..%s): %d teams.', window, span_start, week_end, len(form))
             rows += form
 

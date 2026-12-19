@@ -13,7 +13,7 @@ they fetch.
 
 Author - Jason Druckenmiller
 Created - 9/8/2026
-Updated - 10/5/2026
+Updated - 12/11/2026
 """
 
 import os
@@ -142,6 +142,54 @@ finally:
     (nightly.scrape_game_results.run, nightly.scrape_team_stats.run,
      nightly.season_first_game, nightly.scrape_game_results.fill_missing,
      nightly.game_lines.fill_missing, nightly.injury_report.refresh) = original
+
+
+# --------------------------------------------------------------------------
+print("\n=== 2b. catching up on missed nights (a desktop that was asleep) ===")
+
+T = date(2026, 12, 10)
+check("nothing missed: just the target night",
+      nightly.catch_up_start(T, date(2026, 12, 9), OPENING) == T)
+check("three nights missed: from the night after the latest scraped",
+      nightly.catch_up_start(T, date(2026, 12, 6), OPENING) == date(2026, 12, 7))
+check("already scraped through the target: still the target, never later",
+      nightly.catch_up_start(T, date(2026, 12, 10), OPENING) == T)
+check("nothing scraped yet: from opening night",
+      nightly.catch_up_start(T, None, OPENING) == OPENING)
+check("last season's rows never reach back before opening night",
+      nightly.catch_up_start(T, date(2026, 4, 16), OPENING) == OPENING)
+check("no schedule: just the target",
+      nightly.catch_up_start(T, None, None) == T)
+
+original = (nightly.scrape_game_results.run, nightly.scrape_team_stats.run,
+            nightly.season_first_game, nightly.scrape_game_results.fill_missing,
+            nightly.game_lines.fill_missing, nightly.injury_report.refresh,
+            nightly.latest_scraped)
+try:
+    nightly.scrape_game_results.run = stub_results
+    nightly.scrape_team_stats.run = stub_teams
+    nightly.scrape_game_results.fill_missing = stub_fill
+    nightly.game_lines.fill_missing = stub_lines
+    nightly.injury_report.refresh = stub_injuries
+    nightly.season_first_game = lambda: OPENING
+    nightly.latest_scraped = lambda: date(2026, 12, 6)
+
+    calls.clear()
+    nightly.run(T, catch_up=True)
+    check("--catch-up scrapes the missed nights in one range",
+          calls[0] == ("results", "2026-12-07", "2026-12-10"), calls)
+    check("and team stats, lines and injuries once, as a normal night",
+          [c[0] for c in calls] == ["results", "teams", "lines", "injuries"], calls)
+
+    calls.clear()
+    nightly.run(T)
+    check("without --catch-up only the one night, whatever was missed",
+          calls[0] == ("results", "2026-12-10", "2026-12-10"), calls)
+finally:
+    (nightly.scrape_game_results.run, nightly.scrape_team_stats.run,
+     nightly.season_first_game, nightly.scrape_game_results.fill_missing,
+     nightly.game_lines.fill_missing, nightly.injury_report.refresh,
+     nightly.latest_scraped) = original
 
 
 # --------------------------------------------------------------------------

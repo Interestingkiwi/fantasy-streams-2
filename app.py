@@ -2,7 +2,7 @@
 app.py for Fantasy Streams
 Author - Jason Druckenmiller
 Created - 7/3/2026
-Updated - 10/5/2026
+Updated - 12/11/2026
 """
 
 
@@ -10,6 +10,7 @@ import logging
 import os
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config, check_config
 from schema import init_schema
@@ -29,6 +30,11 @@ log = logging.getLogger(__name__)
 app = Flask(__name__)
 app.config.from_object(Config)
 check_config()
+
+# Self-hosted behind Tailscale Serve or another local proxy (docs/SELF_HOST.md):
+# take scheme and host from it, so https URLs come out as https.
+if app.config["TRUST_PROXY"]:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # Ensure admin + per-league tables exist (idempotent; SKIP_SCHEMA_INIT=1 to bypass).
 init_schema()
