@@ -167,6 +167,7 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
 | `matchup_weights.py` | Weights each category by how much it is still in doubt, and iterates a week's lineups against them. See *Lineups* below |
 | `manager_profiles.py` | Classifies an opponent's add/drop style from their real transaction history. See *Lineups* below |
 | `opponent_strength.py` | Per-category nudge for which NHL team a player is facing. See *Lineups* below |
+| `nhl_stats_query.py` | The only query shapes `api.nhle.com/stats/rest` accepts since 12/18/2026 (sort, date range, season); every caller builds its query here. See *Per-game results* |
 | `scrape_team_stats.py` | Scrapes every team's strength and home/road splits into `team_stats`; feeds `opponent_strength.py` |
 | `derive_venue_prior.py` | Re-measures home ice's long-run size (`VENUE_PRIOR`) and how fast a season's own split overrides it. Not a job — it prints constants to copy by hand. See *Home ice* |
 | `scrape_game_results.py` | Nightly per-game player results into `player_game_stats` from five NHL.com reports (summary, realtime, time on ice incl. power play, faceoffs, goalies); also backfills any historical range (`--pp-only` / `--faceoffs-only` for just those columns) |
@@ -657,6 +658,13 @@ every night re-fetch the season. A team's PP time is not on the list: a game
 without a power play is None by right. **Locally, 2025-26 lacks the 10/1
 columns** — the card reads only the latest season, so it does not matter; a
 full re-scrape of that range would fill them.
+
+**Since 12/18/2026 the API answers only queries written as nhl.com writes
+them** - compact sort JSON, `gameDate<="END 23:59:59" and gameDate>="START"`,
+`seasonId<=S and seasonId>=S`, and a sort tiebreaker that suits the report -
+and refuses anything else with a 400 `Unsupported request (...)`. Two nights
+went unscraped before it was found. Every stats-API query is built by
+`nhl_stats_query.py`, whose docstring has the rules; build new ones there.
 
 **Two ways this endpoint corrupts data silently, both hit during the port.**
 
