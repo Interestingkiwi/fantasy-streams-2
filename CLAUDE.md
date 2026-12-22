@@ -91,6 +91,12 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
   strangers signing up is acceptable). Render stays up until the switch is
   verified, then is shut down. Runbook: `docs/SELF_HOST.md`.
 
+- **The authenticated Yahoo API has its own page** (12/22/2026): `/yahoo/`
+  ("Yahoo Live") signs in to Yahoo and shows your leagues, rosters and weekly
+  matchup, private leagues included. It is beside League Home, which it never
+  touches. Read-only, and nothing Yahoo sends is stored. Written against a stub:
+  **no real sign-in has completed yet**. See *Yahoo Live* and `docs/YAHOO_API.md`.
+
 ## Tech stack
 
 - **Backend:** Python 3.14, Flask 3.1, blueprint routing, SQLAlchemy 2.0 (Core, not ORM)
@@ -114,6 +120,9 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
 | `app.py` | Entry point; registers the `main`, `auth`, `draft`, `league`, `schedules`, `standalone` blueprints; `python app.py` -> debug server on :5000 |
 | `routes/main_routes.py` | `/` (renders signed-in or signed-out from the session), `/terms` |
 | `routes/auth_routes.py` | Yahoo OAuth: `/login`, `/callback`, `/logout`, `/api/session`, `/api/my_leagues`, `/api/switch_league` |
+| `yahoo_live.py` | A signed-in user's leagues, rosters and scoreboards from the authenticated Fantasy API, read live and never stored. See *Yahoo Live* |
+| `routes/yahoo_live_routes.py` | `/yahoo/` the Yahoo Live page: connect, disconnect and its JSON API |
+| `templates/pages/yahoo-live.html` | Yahoo Live: league picker, matchup by week, rosters. Its footer credits Yahoo |
 | `yahoo_auth.py` | Yahoo OAuth2 client — consent URL, code exchange, token refresh, authenticated API calls (see *Auth* below) |
 | `config.py` | `Config` from env + `check_config()` fail-fast at startup |
 | `schema.py` | Idempotent DDL for the admin + per-league tables; runs at startup (`SKIP_SCHEMA_INIT=1` to bypass) |
@@ -273,7 +282,33 @@ debug the auth code against these symptoms.
   `YAHOO_SCOPE` therefore defaults to empty; `openid` is the only useful
   setting, and only to force an `id_token` for `resolve_guid()`.
 
+### Yahoo Live (`yahoo_live.py`, `routes/yahoo_live_routes.py`)
+
+The first page on the authenticated API, built beside Standalone mode so that
+nothing about League Home depends on it (12/22/2026).
+
+- **Read-only, and nothing kept.** Every read goes from Yahoo to the page:
+  no table, no `yahoo_public_cache`, no session, no localStorage, `no-store`
+  on every answer. Keep it that way: **do not build the league ETL below on
+  this API** (it stores leagues, and Phase 4 writes rosters) without checking
+  with the author first. The page that shows Yahoo data credits it in the
+  footer.
+- **It shares `/callback`** (Yahoo sends every sign-in to a registered address).
+  `SESSION_FLOW` marks a sign-in it started, which `callback()` hands to
+  `finish_connect`. Its guid is under its own session key, so connecting here
+  does not sign the home page in. Disconnect drops the stored tokens.
+- **Tokens are stored before any fantasy call**, so a 403 (app not approved
+  yet) shows on the page with what to check, and Refresh retries without
+  signing in again.
+- `api_get` waits out a 429 or 999, twice, before giving up.
+- **Assumed until a real sign-in**: that `format=json_f` gives the same JSON as
+  `pub-api-ro`, that `is_owned_by_current_login` marks your team, and that an
+  empty `YAHOO_SCOPE` is right for an app with the Fantasy permission.
+
 ### When Yahoo API access is granted
+
+*Steps 1-4 below still help when debugging the first sign-in. The ETL notes
+predate Yahoo Live's design, which reads live and stores nothing.*
 
 The auth code is believed correct but has **never once completed a real Fantasy
 call**, so treat the first login as unproven. Work in this order.
@@ -2718,6 +2753,7 @@ under a test guid and deleting them again, so a database must be reachable.
 | `test_oauth_flow.py` | the whole journey: CSRF `state`, token storage, refresh-on-expiry, the 401 retry, league switching, logout, dev backdoor |
 | `test_guid_resolution.py` | each `resolve_guid()` path, including the shape that broke in production — a token with no guid against a 403 API |
 | `test_scope.py` | consent-URL construction and the 403 hint text |
+| `test_yahoo_live.py` | the Yahoo Live page against a stub: the callback it shares (forged state, declined consent, the home page not signed in by it), leagues, rosters and scoreboards read, each refusal explained, rate limits waited out, tokens dropped on disconnect, and no fantasy data kept anywhere. `--serve` leaves it running on :5055 |
 | `test_lineup.py` | the lineup matcher: brute-forces every assignment for 400 random rosters and requires an exact match on value and starts, then seats real projections into all 25 imported league shapes |
 | `test_daily_value.py` | the value engine, leaning on the decisions a reader might mistake for bugs — no centering, no capping, no replacement level, goalie rates per start |
 | `test_goalie_starts.py` | start probabilities: one start per team night exactly, season totals approximately, and the teams whose projections do not add up; a goalie who is out starting none of those nights, the rest going to his teammates in proportion, back to his old share on his return, and a tandem all out leaving the night to nobody known |

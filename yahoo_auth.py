@@ -17,7 +17,7 @@ earns no keep either - one mechanism, one dependency.
 
 Author - Jason Druckenmiller
 Created - 9/6/2026
-Updated - 9/6/2026
+Updated - 12/22/2026
 """
 
 import base64
@@ -52,12 +52,28 @@ SESSION_LEAGUES = "leagues"
 SESSION_STATE = "oauth_state"
 SESSION_PENDING_LEAGUE = "pending_league_id"
 SESSION_ERROR = "auth_error"
+SESSION_FLOW = "oauth_flow"     # which page started the sign-in under way
 
 DEV_GUID = "DEV_ADMIN_GUID"
 
 
+# Yahoo's rate limiting: 429, and 999 from its older edge servers. A limited
+# call waits and tries again, briefly - a page is waiting on it - before giving
+# up.
+RATE_LIMITED = (429, 999)
+RATE_LIMIT_WAITS = (1, 3)
+MAX_WAIT_SECONDS = 5
+
+
 class YahooAuthError(Exception):
-    """Anything that stops us getting or using a Yahoo token."""
+    """
+    Anything that stops us getting or using a Yahoo token. `status` is the
+    HTTP status Yahoo answered with, or None when it never answered.
+    """
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 # --- configuration -----------------------------------------------------------
@@ -142,7 +158,8 @@ def _post_token(payload):
         # Yahoo puts the useful part in the body, not the status line.
         raise YahooAuthError(
             f"Yahoo rejected the token request ({response.status_code}): "
-            f"{response.text[:300]}"
+            f"{response.text[:300]}",
+            status=response.status_code,
         )
 
     token = response.json()
@@ -283,11 +300,12 @@ def fetch_guid(access_token, token_had_guid=True):
     if response.status_code != 200:
         _log_yahoo_failure(response.url, response)
     if response.status_code == 403:
-        raise YahooAuthError(_forbidden_hint(response.text, token_had_guid))
+        raise YahooAuthError(_forbidden_hint(response.text, token_had_guid), status=403)
     if response.status_code != 200:
         raise YahooAuthError(
             f"Could not identify the Yahoo user ({response.status_code}): "
-            f"{response.text[:200]}"
+            f"{response.text[:200]}",
+            status=response.status_code,
         )
 
     guid = _find_first(response.json(), "guid")
@@ -396,13 +414,15 @@ def api_get(guid, path, params=None):
     """
     GET a Fantasy API path (e.g. "/users;use_login=1/games") as `guid` and
     return parsed JSON. Retries once on a 401, since a token can be revoked
-    server-side before its stated expiry.
+    server-side before its stated expiry, and backs off when rate limited.
+    `params` may ask for `format=json_f`, the flatter JSON.
     """
-    params = dict(params or {}, format="json")
+    params = {"format": "json", **(params or {})}
     base = current_app.config.get("YAHOO_API_BASE") or API_BASE
 
-    for attempt in (0, 1):
-        access_token = get_valid_access_token(guid, force_refresh=bool(attempt))
+    refreshed, waits = False, list(RATE_LIMIT_WAITS)
+    while True:
+        access_token = get_valid_access_token(guid, force_refresh=refreshed)
         try:
             response = requests.get(
                 f"{base}{path}",
@@ -413,20 +433,32 @@ def api_get(guid, path, params=None):
         except requests.RequestException as exc:
             raise YahooAuthError(f"Could not reach Yahoo: {exc}") from exc
 
-        if response.status_code == 401 and attempt == 0:
+        if response.status_code == 401 and not refreshed:
+            refreshed = True
+            continue
+        if response.status_code in RATE_LIMITED and waits:
+            time.sleep(_retry_wait(response, waits.pop(0)))
             continue
         if response.status_code != 200:
             _log_yahoo_failure(response.url, response)
         if response.status_code == 403:
-            raise YahooAuthError(_forbidden_hint(response.text))
+            raise YahooAuthError(_forbidden_hint(response.text), status=403)
         if response.status_code != 200:
             raise YahooAuthError(
                 f"Yahoo API {path} failed ({response.status_code}): "
-                f"{response.text[:300]}"
+                f"{response.text[:300]}",
+                status=response.status_code,
             )
         return response.json()
 
-    raise YahooAuthError(f"Yahoo API {path} kept returning 401.")
+
+def _retry_wait(response, default):
+    """Seconds to wait before retrying: Yahoo's Retry-After, within reason."""
+    try:
+        wait = float(response.headers.get("Retry-After", default))
+    except ValueError:
+        wait = default
+    return min(max(wait, 0), MAX_WAIT_SECONDS)
 
 
 def _merge_entity(value):
@@ -502,6 +534,20 @@ def fetch_nhl_leagues(guid):
 def current_guid():
     """The signed-in user's Yahoo guid, or None."""
     return session.get(SESSION_GUID)
+
+
+def forget_tokens(guid):
+    """Drop a user's stored tokens, keeping the row other tables point at."""
+    with transaction() as conn:
+        conn.execute(
+            text("""
+                UPDATE users
+                   SET access_token = NULL, refresh_token = NULL,
+                       expires_in = NULL, token_time = NULL
+                 WHERE guid = :guid
+            """),
+            {"guid": guid},
+        )
 
 
 def is_dev_session():

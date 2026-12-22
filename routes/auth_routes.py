@@ -8,13 +8,16 @@ The Yahoo OAuth2 authorization-code flow, front to back:
     POST /logout     -> clears the session (tokens stay on file for next time)
     GET  /api/session, /api/my_leagues, POST /api/switch_league
 
+The Yahoo page (`yahoo_live_routes`) shares /callback, since Yahoo sends every
+sign-in to one registered address: SESSION_FLOW says which page started it.
+
 The token mechanics live in `yahoo_auth`; this module is the HTTP shape
 around them. The browser never sees a Yahoo token - the signed session
 cookie carries only the user's guid and their selected league.
 
 Author - Jason Druckenmiller
 Created - 7/3/2026
-Updated - 9/6/2026
+Updated - 12/22/2026
 """
 
 import logging
@@ -32,6 +35,7 @@ from flask import (
 import yahoo_auth
 from yahoo_auth import (
     SESSION_ERROR,
+    SESSION_FLOW,
     SESSION_GUID,
     SESSION_LEAGUE,
     SESSION_LEAGUES,
@@ -41,6 +45,7 @@ from yahoo_auth import (
     login_required,
 )
 from db import text, transaction
+from routes.yahoo_live_routes import LIVE_FLOW, finish_connect
 
 log = logging.getLogger(__name__)
 
@@ -131,6 +136,7 @@ def login():
     # Survive the round trip to Yahoo: state proves the callback is ours, and
     # the league id is what the user typed before being sent away.
     session.permanent = True
+    session.pop(SESSION_FLOW, None)
     session[SESSION_STATE] = state
     session[SESSION_PENDING_LEAGUE] = league_id
 
@@ -143,8 +149,12 @@ def callback():
     Where Yahoo sends the user back. Verifies `state`, exchanges the code for
     tokens, stores them against the Yahoo guid, and picks up the league the
     user asked for. Always lands back on the home page - errors are shown
-    there rather than as a bare 500.
+    there rather than as a bare 500. A sign-in the Yahoo page started is handed
+    back to it instead.
     """
+    if session.get(SESSION_FLOW) == LIVE_FLOW:
+        return finish_connect()
+
     if request.args.get('error'):
         description = request.args.get('error_description') or request.args['error']
         session[SESSION_ERROR] = f"Yahoo declined the login: {description}"

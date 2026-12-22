@@ -128,8 +128,7 @@ restarts. On the phone, with Tailscale connected, open
 - **Yahoo:** add `https://<desktop>.<tailnet>.ts.net/callback` to the Yahoo
   app's Redirect URIs (it accepts several), and set the same value as
   `YAHOO_REDIRECT_URI` in `.env.selfhost`. Yahoo only needs your browser to
-  reach that address, so a private one works. The Fantasy API is still gated,
-  so this only matters once access is granted.
+  reach that address, so a private one works. Setup: `docs/YAHOO_API.md`.
 
 After editing `.env.selfhost`, apply it with `docker compose up -d`.
 
