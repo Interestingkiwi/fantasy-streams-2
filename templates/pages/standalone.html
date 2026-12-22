@@ -5250,8 +5250,7 @@
             const parts = [`${pool.players.length} free agents`, `${matches.length} shown`];
             if (unprojected) parts.push(`${unprojected} with no projection, valued on their games`);
             if (matches.length > POOL_LIMIT) parts.push(`top ${POOL_LIMIT} of each table drawn — sort or filter to see others`);
-            // The lines and their shading follow the Stat Sourcing; the draft
-            // board's rank prices the rest of a season, so it never does
+            // The lines, their shading and Rank all follow the Stat Sourcing
             if (SOURCE_NAMES[pool.source]) parts.push(`per-game lines and Rank from ${SOURCE_NAMES[pool.source]}`);
             else parts.push('per-game lines and Rank from the preseason projections');
             if (pool.formSeason) parts.push(`form from ${pool.formSeason}`);
