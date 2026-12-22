@@ -12,7 +12,7 @@ what the page sends.
 
 Author - Jason Druckenmiller
 Created - 9/16/2026
-Updated - 10/22/2026
+Updated - 12/22/2026
 """
 
 import logging
@@ -34,6 +34,7 @@ import goalie_planning
 import goalie_ratios
 import in_season
 import injury_report
+import luck
 import player_card
 import player_form
 import player_pool
@@ -663,6 +664,23 @@ def trade_results_view():
     return _season_results(body, work_out, "Trade results")
 
 
+@standalone_bp.route('/api/luck', methods=['POST'])
+def luck_view():
+    """
+    Luck for the season so far: every team's week scored against every other
+    team's, beside its real matchup, by week and over the season (see `luck`).
+
+    Body: league_id and goalie_minimum (Yahoo's default when absent), or a
+    private league's lineups as `/api/bench/lineups` takes them.
+    """
+    def work_out(league, _transactions, _players, _outside_for):
+        minimum = goalie_minimum.minimum_from(body.get('goalie_minimum'))
+        return luck.results(league["info"], league["days"], league["weeks"], minimum), []
+
+    body = request.get_json(silent=True) or {}
+    return _season_results(body, work_out, "Luck")
+
+
 def _season_results(body, work_out, what):
     """
     The season a results view is worked out over, then `work_out(league,
@@ -713,7 +731,7 @@ def _season_results(body, work_out, what):
     except BadRequest as exc:
         return _error(str(exc), 400)
     except (KeyError, TypeError, ValueError) as exc:
-        return _error(f"Those transactions could not be read: {exc}", 400)
+        return _error(f"That season could not be read: {exc}", 400)
     except Exception as exc:                      # noqa: BLE001
         log.exception(f"{what} failed.")
         return _error(str(exc), 500)
