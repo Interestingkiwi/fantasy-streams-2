@@ -156,6 +156,8 @@ class Week:
         self.slots = starting_slots(roster_slots)
         self.schedule = schedule
         self.projections = pool
+        # What players are valued on, for whatever ranks them (the season rank)
+        self.sourced = pool if values is None else values
 
         if points:
             self.flat = dv.points_weights(points, categories)
@@ -491,7 +493,7 @@ def free_agents(week, roster, rostered, out=None, opponent=None, opponent_out=No
     **Drops come from the season, not the week.** A one-week gain says nothing
     about what a player is worth in March, so a suggested drop is one of the
     roster's weakest on `season` - {playerId: {value, rank}}, the draft board's
-    value over replacement - and never a player marked out, since injured
+    value over replacement on the Stat Sourcing's rows - and never a player marked out, since injured
     players are often stashed rather than cut. It has to be the draft board's
     number: lineup values are per game and not comparable between a goalie and
     a skater, and ranking drops on them suggested cutting Ilya Sorokin, the

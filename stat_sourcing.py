@@ -23,9 +23,10 @@ read off a few weeks.
 **The category weights stay on the projections.** σ is what makes a goal and
 a hit commensurable, and rates over a few weeks spread far wider than the
 true ones - early noise would quietly re-weight the league. `Week` takes the
-projections for the scales and these rows for the values. The draft board's
-rank (drop suggestions, the roster view's Rank) stays on projections too: it
-prices the rest of a season, which a few weeks of play do not settle.
+projections for the scales and these rows for the values. The season
+rank (Rank, and the suggested drops) is the draft board's maths on these rows:
+kept on the projections, it went on recommending preseason favourites who had
+disappointed (`Week.sourced`).
 
 **A player nobody projected** has a row built from his games by `in_season`
 (Combined's blend against his position's league rate at his ice time), which

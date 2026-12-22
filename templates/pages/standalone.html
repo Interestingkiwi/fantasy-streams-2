@@ -518,7 +518,7 @@
         <section class="bg-gray-800 rounded-lg border border-gray-700 overflow-hidden">
             <div class="p-3 sm:p-4 border-b border-gray-700">
                 <h2 class="text-lg font-semibold text-white">Trending free agents</h2>
-                <p class="text-xs text-gray-500 mt-0.5">Added in more Yahoo leagues this week, or playing clearly above their own season. That only picks who is listed: what each adds still comes from the projections. Yellow nights he would start for you.</p>
+                <p class="text-xs text-gray-500 mt-0.5">Added in more Yahoo leagues this week, or playing clearly above their own season. That only picks who is listed: what each adds still comes from your Stat Sourcing. Yellow nights he would start for you.</p>
             </div>
             <div id="insights-trending"></div>
         </section>
@@ -739,7 +739,7 @@
                 <div>
                     <label for="move-drop" class="block mb-1 text-xs font-medium text-gray-400">Drop</label>
                     <select id="move-drop" class="form-select w-full p-2 text-sm"></select>
-                    <p class="text-xs text-gray-500 mt-1">Season ranks are the draft board&rsquo;s, so a one-week gain cannot talk you into cutting a keeper.</p>
+                    <p class="text-xs text-gray-500 mt-1">Season ranks cover the whole season on your Stat Sourcing, so a one-week gain cannot talk you into cutting a keeper.</p>
                 </div>
                 <div>
                     <label for="move-date" class="block mb-1 text-xs font-medium text-gray-400">Night</label>
@@ -5252,7 +5252,8 @@
             if (matches.length > POOL_LIMIT) parts.push(`top ${POOL_LIMIT} of each table drawn — sort or filter to see others`);
             // The lines and their shading follow the Stat Sourcing; the draft
             // board's rank prices the rest of a season, so it never does
-            if (SOURCE_NAMES[pool.source]) parts.push(`per-game lines from ${SOURCE_NAMES[pool.source]}, Rank from the projections`);
+            if (SOURCE_NAMES[pool.source]) parts.push(`per-game lines and Rank from ${SOURCE_NAMES[pool.source]}`);
+            else parts.push('per-game lines and Rank from the preseason projections');
             if (pool.formSeason) parts.push(`form from ${pool.formSeason}`);
             if (pool.injuryDate) parts.push(`ESPN injuries as of ${fmt(pool.injuryDate, { month: 'short', day: 'numeric' })}`);
             if (poolStale) parts.push('rosters or settings have changed — select Refresh');
@@ -5520,7 +5521,7 @@
             const injury = injuredNow(p)
                 ? ` <span class="text-[10px] font-semibold uppercase px-1 rounded bg-amber-800 text-white">${esc(INJURY_CODES[p.injury.status] || 'INJ')}</span>` : '';
             $('player-modal-title').innerHTML = `${esc(p.fullName || 'Player')}${statusBadge(yahoo)}${injury}`;
-            const rank = known?.seasonRank ? `draft board #${known.seasonRank}` : '';
+            const rank = known?.seasonRank ? `season #${known.seasonRank}` : '';
             $('player-modal-sub').innerHTML = [
                 esc(p.eligiblePositions || p.positionCode || ''), esc(p.team || ''),
                 fantasy ? `on ${esc(fantasy.name)}` : 'free agent', esc(rank),
