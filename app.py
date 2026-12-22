@@ -2,7 +2,7 @@
 app.py for Fantasy Streams
 Author - Jason Druckenmiller
 Created - 7/3/2026
-Updated - 12/11/2026
+Updated - 12/22/2026
 """
 
 
@@ -22,6 +22,7 @@ from routes.schedule_routes import schedule_bp
 from routes.standalone_routes import standalone_bp
 from routes.account_routes import account_bp
 from routes.notification_routes import notification_bp
+from routes.yahoo_live_routes import yahoo_live_bp
 import move_reminders
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -48,6 +49,7 @@ app.register_blueprint(schedule_bp)
 app.register_blueprint(standalone_bp)
 app.register_blueprint(account_bp)
 app.register_blueprint(notification_bp)
+app.register_blueprint(yahoo_live_bp)
 
 # Move reminders go out from a thread in each web process (each gunicorn
 # worker imports this module); an advisory lock lets one send per minute.

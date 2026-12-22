@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yahoo Live - Fantasy Streams</title>
+    <script src="{{ url_for('static', filename='tailwind.js') }}"></script>
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+{#
+  A signed-in user's own Yahoo leagues (routes/yahoo_live_routes.py). What
+  Yahoo sends stays in this page's variables: never put it in localStorage or
+  sessionStorage. The footer's credit to Yahoo has to stay on any page that
+  shows its data.
+#}
+<body class="bg-gray-900 text-gray-200 flex flex-col min-h-screen">
+
+    <header class="bg-gray-800 shadow-md p-4 border-b border-gray-700 flex flex-wrap justify-between items-center gap-x-4 gap-y-2">
+        <h1 class="text-xl sm:text-2xl font-bold text-white tracking-wide">Yahoo Live</h1>
+        {% set active = 'yahoo' %}{% include 'partials/page-nav.html' %}
+    </header>
+
+    <main class="flex-grow container mx-auto p-3 sm:p-4 md:p-6 flex flex-col gap-4 sm:gap-6">
+
+        {% if connect_error %}
+        <div class="error-message" role="alert">{{ connect_error }}</div>
+        {% endif %}
+
+        {% if not connected %}
+        <section class="bg-gray-800 rounded-lg border border-gray-700 p-3 sm:p-4 max-w-2xl">
+            <h2 class="text-lg font-semibold text-white mb-2">Connect your Yahoo account</h2>
+            <p class="text-sm text-gray-300 mb-3">See your own leagues, private ones included, straight from Yahoo. Fantasy Streams can only read them. It cannot make moves, and it does not save your league data. League Home is not affected.</p>
+            {% if configured %}
+            <form method="post" action="{{ url_for('yahoo_live.connect') }}">
+                <button class="btn-primary rounded-md px-4 py-2 text-sm font-medium">Connect Yahoo</button>
+            </form>
+            <p class="text-xs text-gray-400 mt-3">By connecting you accept the <a class="text-blue-400 underline" href="/terms">Terms of Service</a>.</p>
+            {% else %}
+            <p class="text-sm text-amber-200">This server has no Yahoo keys yet.</p>
+            {% endif %}
+        </section>
+        {% else %}
+
+        <section class="bg-gray-800 rounded-lg border border-gray-700 p-3 sm:p-4 flex flex-wrap items-end gap-3">
+            <label class="text-sm text-gray-300 flex-grow max-w-md">League
+                <select id="league-select" class="form-select block w-full mt-1 rounded-md px-3 py-2 text-sm" disabled><option>Loading&hellip;</option></select>
+            </label>
+            <button id="refresh" type="button" class="btn-primary rounded-md px-4 py-2 text-sm font-medium" disabled>Refresh</button>
+            <form method="post" action="{{ url_for('yahoo_live.disconnect') }}">
+                <button class="rounded-md px-4 py-2 text-sm border border-gray-600 text-gray-300">Disconnect</button>
+            </form>
+        </section>
+
+        <div id="page-error" class="hidden error-message" role="alert"></div>
+        <p id="page-status" class="text-sm text-gray-400" role="status"></p>
+
+        <section id="matchup-panel" class="hidden bg-gray-800 rounded-lg border border-gray-700">
+            <div class="flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4 border-b border-gray-700">
+                <div>
+                    <h2 class="text-lg font-semibold text-white">Matchup</h2>
+                    <p id="week-label" class="text-sm text-gray-400"></p>
+                </div>
+                <div class="flex gap-2">
+                    <button id="week-prev" type="button" class="rounded-md px-3 py-2 text-sm border border-gray-600 text-gray-300">Previous</button>
+                    <button id="week-next" type="button" class="rounded-md px-3 py-2 text-sm border border-gray-600 text-gray-300">Next</button>
+                </div>
+            </div>
+            <div class="p-3 sm:p-4">
+                <select id="matchup-select" aria-label="Matchup" class="form-select w-full max-w-md rounded-md px-3 py-2 text-sm mb-3"></select>
+                <div id="matchup-body" class="overflow-x-auto"></div>
+            </div>
+        </section>
+
+        <section id="roster-panel" class="hidden bg-gray-800 rounded-lg border border-gray-700">
+            <h2 class="text-lg font-semibold text-white p-3 sm:p-4 border-b border-gray-700">Rosters</h2>
+            <div class="p-3 sm:p-4">
+                <select id="team-select" aria-label="Team" class="form-select w-full max-w-md rounded-md px-3 py-2 text-sm mb-3"></select>
+                <div id="roster-body" class="overflow-x-auto"></div>
+            </div>
+        </section>
+        {% endif %}
+    </main>
+
+    <footer class="border-t border-gray-700 p-4 text-center text-xs text-gray-400">
+        <a class="text-blue-400 underline" href="https://hockey.fantasysports.yahoo.com/" target="_blank" rel="noopener">Fantasy data provided by Yahoo Fantasy</a>
+    </footer>
+
+    {% if connected %}
+    <script>
+    (() => {
+        const $ = (id) => document.getElementById(id);
+        const state = { key: null, league: null, board: null, loads: 0 };
+
+        // Names come from Yahoo, so everything is set as text, never as HTML
+        const el = (tag, className, text) => {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined && text !== null) node.textContent = text;
+            return node;
+        };
+        const show = (id, on) => $(id).classList.toggle('hidden', !on);
+        const showError = (message) => { $('page-error').textContent = message || ''; show('page-error', Boolean(message)); };
+
+        const read = async (path) => {
+            const response = await fetch('/yahoo/api/' + path, { cache: 'no-store' });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.status !== 'success') throw new Error(data.message || 'The server did not answer.');
+            return data;
+        };
+
+        const fill = (select, items, chosen) => {
+            select.replaceChildren(...items.map(([value, label]) => {
+                const option = el('option', '', label);
+                option.value = value;
+                return option;
+            }));
+            if (chosen !== undefined) select.value = chosen;
+            select.disabled = !items.length;
+        };
+
+        const myKey = () => (state.league.teams.find((t) => t.mine) || {}).key;
+
+        const table = (head, rows) => {
+            const node = el('table', 'data-table w-full text-sm text-left');
+            const top = el('tr', 'text-gray-400 border-b border-gray-700');
+            head.forEach(([label, align]) => top.append(el('th', 'px-3 py-2 font-medium ' + (align || ''), label)));
+            const thead = el('thead');
+            thead.append(top);
+            const body = el('tbody', 'divide-y divide-gray-700');
+            body.append(...rows);
+            node.append(thead, body);
+            return node;
+        };
+
+        const drawMatchup = () => {
+            const board = state.board;
+            const { startWeek, endWeek, categories, scoring } = state.league.settings;
+            $('week-label').textContent = 'Week ' + board.week + (board.start ? ' · ' + board.start + ' to ' + board.end : '');
+            $('week-prev').disabled = board.week <= startWeek;
+            $('week-next').disabled = board.week >= endWeek;
+            const match = board.matchups[Number($('matchup-select').value)];
+            if (!match || match.teams.length < 2) {
+                $('matchup-body').replaceChildren(el('p', 'text-sm text-gray-400', 'Yahoo shows no matchup for this week.'));
+                return;
+            }
+            // Your own side first
+            const [a, b] = [...match.teams].sort((x, y) => (y.key === myKey()) - (x.key === myKey()));
+            const rows = [];
+            const line = (label, left, right, winner) => {
+                const row = el('tr');
+                const tint = (key) => 'px-3 py-2 text-right ' + (winner === key ? 'text-green-400 font-semibold' : 'text-gray-200');
+                row.append(el('td', 'px-3 py-2 text-gray-300', label), el('td', tint(a.key), left ?? '-'), el('td', tint(b.key), right ?? '-'));
+                rows.push(row);
+            };
+            const points = scoring === 'headpoint';
+            if (a.points !== null || b.points !== null) {
+                line(points ? 'Points' : 'Categories won', a.points, b.points,
+                     a.points === b.points ? null : (a.points > b.points ? a.key : b.key));
+            }
+            if (points && (a.projected !== null || b.projected !== null)) line('Projected', a.projected, b.projected);
+            categories.forEach((c) => line(c.name + (c.displayOnly ? ' (not scored)' : ''),
+                                           a.stats[c.id] || '-', b.stats[c.id] || '-', match.winners[c.id]));
+            $('matchup-body').replaceChildren(table([['', ''], [a.name, 'text-right'], [b.name, 'text-right']], rows));
+        };
+
+        const drawBoard = () => {
+            const mine = myKey();
+            const index = state.board.matchups.findIndex((m) => m.teams.some((t) => t.key === mine));
+            fill($('matchup-select'), state.board.matchups.map((m, i) => [String(i), m.teams.map((t) => t.name).join(' vs ')]),
+                 String(Math.max(index, 0)));
+            show('matchup-panel', true);
+            drawMatchup();
+        };
+
+        const drawRoster = () => {
+            const team = state.league.teams.find((t) => t.key === $('team-select').value);
+            const rows = (team ? team.players : []).map((p) => {
+                const row = el('tr', p.starting ? '' : 'text-gray-400');
+                const name = el('td', 'px-3 py-2');
+                name.append(el('span', 'font-medium', p.name));
+                if (p.status) {
+                    const badge = el('span', 'ml-2 text-xs px-1.5 py-0.5 rounded ' + (p.out ? 'bg-red-900 text-red-200' : 'bg-amber-900 text-amber-200'), p.status);
+                    if (p.statusFull) badge.title = p.statusFull;
+                    name.append(badge);
+                }
+                row.append(el('td', 'px-3 py-2', p.slot || '-'), name, el('td', 'px-3 py-2', p.team), el('td', 'px-3 py-2', p.positions));
+                return row;
+            });
+            $('roster-body').replaceChildren(rows.length ? table([['Slot'], ['Player'], ['Team'], ['Pos']], rows)
+                                                         : el('p', 'text-sm text-gray-400', 'Yahoo shows no players on this team.'));
+        };
+
+        // Only the newest load is drawn, so a quick second pick cannot be overwritten
+        const busy = async (label, work) => {
+            const load = ++state.loads;
+            const current = () => load === state.loads;
+            showError('');
+            $('page-status').textContent = label;
+            $('refresh').disabled = true;
+            try {
+                await work(current);
+                if (current()) $('page-status').textContent = 'Read from Yahoo at ' + new Date().toLocaleTimeString() + '.';
+            } catch (error) {
+                if (current()) { showError(error.message); $('page-status').textContent = ''; }
+            } finally {
+                if (current()) $('refresh').disabled = false;
+            }
+        };
+
+        const openLeague = (key) => busy('Reading your league from Yahoo…', async (current) => {
+            state.key = key;
+            show('matchup-panel', false);
+            show('roster-panel', false);
+            const path = 'league/' + encodeURIComponent(key);
+            const [league, board] = await Promise.all([read(path), read(path + '/scoreboard')]);
+            if (!current()) return;
+            state.league = league;
+            state.board = board;
+            fill($('team-select'), league.teams.map((t) => [t.key, t.name + (t.mine ? ' (you)' : '')]),
+                 myKey() || (league.teams[0] || {}).key);
+            show('roster-panel', true);
+            drawRoster();
+            drawBoard();
+        });
+
+        const openWeek = (week) => busy('Reading week ' + week + ' from Yahoo…', async (current) => {
+            const board = await read('league/' + encodeURIComponent(state.key) + '/scoreboard?week=' + week);
+            if (!current()) return;
+            state.board = board;
+            drawBoard();
+        });
+
+        const start = () => busy('Reading your leagues from Yahoo…', async () => {
+            const { leagues } = await read('leagues');
+            if (!leagues.length) {
+                fill($('league-select'), []);
+                throw new Error('Yahoo shows no NHL leagues for this account this season.');
+            }
+            fill($('league-select'), leagues.map((l) => [l.league_key, l.name]));
+            await openLeague(leagues[0].league_key);
+        });
+
+        $('league-select').addEventListener('change', (event) => openLeague(event.target.value));
+        $('refresh').addEventListener('click', () => (state.key ? openLeague(state.key) : start()));
+        $('matchup-select').addEventListener('change', drawMatchup);
+        $('team-select').addEventListener('change', drawRoster);
+        $('week-prev').addEventListener('click', () => openWeek(state.board.week - 1));
+        $('week-next').addEventListener('click', () => openWeek(state.board.week + 1));
+        start();
+    })();
+    </script>
+    {% endif %}
+</body>
+</html>

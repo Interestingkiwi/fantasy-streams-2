@@ -131,7 +131,14 @@ def settings(league_id, test=False, session=None):
     cached = _cached(f"{key}|settings", SETTINGS_TTL)
     if cached:
         return cached
-    content = get_json(f"/league/{key}/settings", session)["league"]
+    payload = parse_settings(get_json(f"/league/{key}/settings", session)["league"], key)
+    _store(f"{key}|settings", payload)
+    return payload
+
+
+def parse_settings(content, key=None):
+    """A `/league/<key>/settings` answer as the compact shape. Pure - the
+    signed-in API (`yahoo_live`) sends the same JSON and is never cached."""
     raw = content.get("settings") or {}
     categories = []
     for wrapper in (raw.get("stat_categories") or {}).get("stats", []):
@@ -146,7 +153,7 @@ def settings(league_id, test=False, session=None):
             "displayOnly": str(stat.get("is_only_display_stat", "0")) == "1",
             "goalie": stat.get("position_type") == "G",
         })
-    payload = {
+    return {
         "key": content.get("league_key") or key,
         "name": content.get("name"),
         "season": content.get("season"),
@@ -160,8 +167,6 @@ def settings(league_id, test=False, session=None):
         "slots": {p["roster_position"]["position"]: int(p["roster_position"].get("count") or 0)
                   for p in raw.get("roster_positions") or [] if p.get("roster_position")},
     }
-    _store(f"{key}|settings", payload)
-    return payload
 
 
 def scoreboard(key, week, session=None):
