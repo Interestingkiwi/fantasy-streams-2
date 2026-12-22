@@ -81,6 +81,8 @@ window.WeekInsights = (() => {
     }
 
     // --- Requests ---------------------------------------------------------
+    const SOURCES = { projected: 'preseason projections', combined: 'Combined stats', todate: 'season-to-date stats' };
+
     function body() {
         const base = page.planBody();
         if (!base) return null;
@@ -404,7 +406,10 @@ window.WeekInsights = (() => {
         $('insights-moves').value = String(settings.moves);
         $('insights-next').value = String(settings.next);
         const chosen = new Set((data?.droppable || []).map(String));
-        const roster = page.roster();
+        // Lowest on the season first, on the same Stat Sourcing as the default drops
+        const order = new Map((data?.order || []).map((id, index) => [String(id), index]));
+        const place = p => order.get(String(p.id)) ?? order.size;
+        const roster = page.roster().sort((a, b) => place(a) - place(b));
         $('insights-drops').innerHTML = roster.map(p => `
             <button type="button" class="insight-drop column-toggle shrink-0" data-id="${esc(p.id)}" aria-pressed="${chosen.has(String(p.id))}">${esc(p.name)}</button>`).join('');
         $('insights-drops-reset').classList.toggle('hidden', !settings.drops.length);
@@ -417,6 +422,7 @@ window.WeekInsights = (() => {
         renderGrid();
         renderDetail();
         $('insights-notes').textContent = [
+            `Players, season ranks and the default drops are on ${SOURCES[data.source] || SOURCES.projected}${data.source === 'projected' ? ' - change Stat Sourcing at the top to count this season' : ''}.`,
             data.hasOpponent ? '' : 'Pick this week’s opponent on the Matchup tab to weigh each stat against theirs.',
             settings.next > 0 && data.nextStart ? `Scores include ${settings.next === 1 ? 'all' : 'a quarter'} of what the move does next week, played against an even opponent.` : '',
         ].filter(Boolean).join(' ');

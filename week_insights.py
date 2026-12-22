@@ -40,7 +40,9 @@ and a night fixed by hand could never seat a pickup.
 
 Not modelled, as elsewhere: waiver periods, a league's weekly add limit (the
 caller caps the moves instead), and what a dropped player is worth past next
-week - his season rank is on the page for that.
+week - his season rank is on the page for that. That rank, and so who is
+considered spare by default, is on the page's Stat Sourcing (the route's
+`season`), like the week itself.
 
 Author - Jason Druckenmiller
 Created - 12/22/2026
@@ -181,6 +183,11 @@ class Insights:
         return {p['playerId'] for p in seated}, sum(p['value'] for p in seated)
 
     # --- Who is spare -----------------------------------------------------
+
+    def season_order(self):
+        """Everyone who could be dropped, the lowest on the season first."""
+        return wp._drop_candidates(self.week, self.final, self.out, self.moves,
+                                   self.season, count=len(self.final))
 
     def drop_candidates(self, chosen=None):
         """
@@ -443,6 +450,7 @@ def insights(state, droppable=None, max_moves=2):
         'hasOpponent': state.has_opponent,
         'minStep': MIN_STEP[state.metric],
         'droppable': drops,
+        'order': state.season_order(),
         'nights': state.night_summary(),
         'spare': [state.spare(i) for i in drops],
         'grid': [{'playerId': drop,

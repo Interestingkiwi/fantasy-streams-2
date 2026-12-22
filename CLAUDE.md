@@ -1303,7 +1303,10 @@ pickups and **the whole week is planned again** (`week_planner._run` /
 the same move, which a test pins. `test_week_insights` works the A/B case by
 hand.
 
-- **Drops** are the roster's `DEFAULT_DROPS` (4) lowest on the season, or
+- **Drops** are the roster's `DEFAULT_DROPS` (4) lowest on the season -
+  ranked on the Stat Sourcing here, unlike the draft-board rank everywhere
+  else (Broberg's breakout read as #230 on the projections, #48 on his
+  season, and he was suggested over Theodore) - or
   whoever the user ticks (up to 8). Never a player marked Out.
 - **Who is spare:** each night he is *needed* (his seat would be empty without
   him), *covered* (a teammate on the roster would start instead), sits or is

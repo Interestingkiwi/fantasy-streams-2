@@ -776,7 +776,7 @@ def setup():
         return _error(str(exc), 500)
 
 
-def _season_values(week, body):
+def _season_values(week, body, rows=None):
     """
     {playerId: {value, rank}} from the draft board's own ranking, for judging
     which rostered players are cheap to drop.
@@ -786,6 +786,9 @@ def _season_values(week, body):
     (`num_teams`) when the page sends them, so a drop suggestion and the draft
     board agree about who is worth what. Without a roster shape the ranking
     falls back to raw value, as it does on the board.
+
+    `rows` ranks those instead of the projections: Week Insights passes the
+    Stat Sourcing's (`_sourced`), so who is spare follows it.
     """
     columns = {code: column for column, code in week_planner.COLUMN_TO_CATEGORY.items()}
     if week.points:
@@ -804,10 +807,10 @@ def _season_values(week, body):
         num_teams = int(body.get('num_teams') or 0) or None
     except (TypeError, ValueError):
         num_teams = None
-    # The projections, whatever the Stat Sourcing: this is the draft board's
-    # rank, which prices the rest of a season
+    # The projections unless told otherwise, whatever the Stat Sourcing: this
+    # is the draft board's rank, which prices the rest of a season
     ranked = calculate_player_ranks(
-        [dict(p) for p in week.projections], active, league_mode=mode,
+        [dict(p) for p in (week.projections if rows is None else rows)], active, league_mode=mode,
         goalie_stat_keywords=goalie_stats, num_teams=num_teams,
         roster_slots=body.get('draft_slots') or None,
         roster_mode='group' if body.get('roster_mode') == 'group' else 'split',
@@ -1387,12 +1390,15 @@ def _insights_state(body):
     except (TypeError, ValueError):
         next_weight = week_insights.NEXT_WEIGHT
 
+    # Ranked on the Stat Sourcing, unlike the other tabs' drops: a player whose
+    # season has left his projection behind is not one to call spare
+    rows = _sourced(body.get('source'), week.projections, week.schedule)
     return week_insights.Insights(
         week, rosters['roster'],
         [*(body.get('rostered') or []), *rosters['opponent']], next_week=next_week,
         out=rosters['out'], opponent=rosters['opponent'], opponent_out=rosters['opponent_out'],
         banked=rosters['banked'], moves=rosters['moves'], goalie_stats=rosters['goalie_stats'],
-        goalie_minimum=rosters['goalie_minimum'], season=_season_values(week, body),
+        goalie_minimum=rosters['goalie_minimum'], season=_season_values(week, body, rows),
         unavailable=hurt, next_weight=next_weight)
 
 
@@ -1412,7 +1418,8 @@ def week_insights_view():
             max_moves = int(body.get('max_moves') or 2)
         except (TypeError, ValueError):
             max_moves = 2
-        return jsonify({"status": "success", **week_insights.insights(
+        return jsonify({"status": "success", "source": body.get('source') or stat_sourcing.PROJECTED,
+                        **week_insights.insights(
             state, droppable if isinstance(droppable, list) else None, max_moves)})
     except BadRequest as exc:
         return _error(str(exc), 400)

@@ -232,6 +232,31 @@ try:
 
     later = client.post("/standalone/api/insights", json={**body, "today": week[2]}).get_json()
     check("nights already gone are not planned", later["dates"][0] == week[2], later["dates"])
+    # Two rostered players trade lines on the Stat Sourcing: the worst on the
+    # projections is the best on his season, and must stop being the one to drop
+    worst = answer["order"][0]
+    best = answer["order"][-1]
+    real_sourced = standalone_routes._sourced
+
+    def swapped(source, projections, schedule):
+        if source != "combined":
+            return real_sourced(source, projections, schedule)
+        rows = {str(p["playerId"]): p for p in projections}
+        lines = {i: {k: v for k, v in rows[j].items() if k.startswith("proj")}
+                 for i, j in ((worst, best), (best, worst))}
+        return [{**p, **lines.get(str(p["playerId"]), {})} for p in projections]
+    standalone_routes._sourced = swapped
+    try:
+        sourced = client.post("/standalone/api/insights", json={**body, "source": "combined"}).get_json()
+    finally:
+        standalone_routes._sourced = real_sourced
+    check("the default drops and ranks follow the Stat Sourcing",
+          worst in answer["droppable"] and worst not in sourced["droppable"]
+          and best in sourced["droppable"] and sourced["source"] == "combined",
+          (worst, best, sourced["droppable"]))
+    check("the answer says which stats it used, the projections by default",
+          answer["source"] == "projected", answer["source"])
+
     past = client.post("/standalone/api/insights", json={**body, "today": "2099-01-01"})
     check("a week that is over is a 400 that says so",
           past.status_code == 400 and "over" in past.get_json()["message"])
