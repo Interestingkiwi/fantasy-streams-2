@@ -39,8 +39,16 @@ scored on the totals alone, one good start would look like a stolen GAA. An
 appearance is a goalie in a starting slot who played, counted from the daily
 lineups, and only when every day of the week was read. Against a team that
 reached it, a short one loses them all; two short ones tie (an assumption, as
-in `goalie_minimum`). Falling short is the team's own doing rather than its
+in `goalie_minimum`). Yahoo lowers the minimum in some short weeks (Christmas
+2025), so where its own verdict shows a short team was not made to forfeit,
+nobody is that week. Falling short is the team's own doing rather than its
 luck, so it counts against every opponent alike.
+
+**The real matchup is Yahoo's own verdict** where the scoreboard carries it
+(`winners`), not the totals compared again: Yahoo settles a GAA or save
+percentage that looks level on the digits it does not show. The matchups that
+never happened have only the totals, so save percentage is rebuilt from saves
+over shots against; two GAAs level to the hundredth stay a tie.
 
 Points leagues are not covered: they are decided on fantasy points, which the
 stored weeks do not carry.
@@ -112,24 +120,63 @@ def versus(mine, theirs, categories, mine_short=False, theirs_short=False):
     return [counted.count(1), counted.count(-1), counted.count(0)]
 
 
+def _exact(line):
+    """A week's totals with save percentage unrounded, where its parts are there."""
+    if line.get(bp.SV) is not None and line.get(bp.SA):
+        return {**line, bp.SV_PCT: line[bp.SV] / line[bp.SA]}
+    return line
+
+
+def _verdict(matchup, team, categories):
+    """[won, lost, tied] for `team` as Yahoo scored it, or None if it did not say."""
+    winners = matchup.get("winners") or {}
+    decided = [winners[c["id"]] for c in categories if c["id"] in winners]
+    if not decided:
+        return None
+    tied = decided.count(None)
+    won = decided.count(team)
+    return [won, len(decided) - won - tied, tied]
+
+
+def _forfeits_applied(week, short, categories):
+    """False when Yahoo let a short team keep a goalie category against one
+    that was not short: the minimum was lower that week."""
+    goalie = [c["id"] for c in categories if c.get("goalie")]
+    for matchup in week["matchups"]:
+        winners = matchup.get("winners") or {}
+        if len(matchup["teams"]) != 2 or len(short.intersection(matchup["teams"])) != 1:
+            continue
+        through = next(t for t in matchup["teams"] if t not in short)
+        if any(winners[c] != through for c in goalie if c in winners):
+            return False
+    return True
+
+
 def _week(week, days, categories, minimum):
     """{team: entry} for one week - see the module docstring for the fields."""
-    totals, opponent = {}, {}
+    totals, opponent, verdicts = {}, {}, {}
     for matchup in week["matchups"]:
         for team, line in (matchup.get("totals") or {}).items():
             # A team nothing is recorded for yet has no week to compare
             if bp.played(line):
-                totals[team] = line
+                totals[team] = _exact(line)
         if len(matchup["teams"]) == 2:
             a, b = matchup["teams"]
             opponent[a], opponent[b] = b, a
+            if week.get("status") == "postevent":
+                verdicts[a], verdicts[b] = (_verdict(matchup, t, categories) for t in (a, b))
     if len(totals) < 3:
         return {}                       # no opponent but the one it had
 
     short = short_of_minimum(week, days, minimum)
+    if not _forfeits_applied(week, short, categories):
+        short = set()
     against = {team: {other: versus(totals[team], totals[other], categories, team in short, other in short)
                       for other in totals if other != team}
                for team in totals}
+    for team, record in verdicts.items():
+        if record and opponent[team] in against.get(team, {}):
+            against[team][opponent[team]] = record
     expected = {team: sum(_points(r) for r in records.values()) / len(records)
                 for team, records in against.items()}
     ranks = _places(expected)

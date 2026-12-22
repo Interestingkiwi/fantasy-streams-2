@@ -1886,7 +1886,18 @@ and week comes at once, so the menus need no request. Held in the page.
   views: a team short of it forfeits its goalie categories against everyone.
   Appearances are goalies in a G slot who played, from the daily lineups, and
   only when every day of the week was read. Both short is a tie, by the same
-  assumption as *The goalie minimum*.
+  assumption as *The goalie minimum*. Yahoo lowers the minimum in some short
+  weeks (Christmas 2025): if its verdict shows a short team kept a goalie
+  category, nobody forfeits that week. A private league has no verdict to
+  check, so such a week is over-forfeited there.
+- **The real matchup is Yahoo's own verdict** (`winners` on each scoreboard
+  matchup, kept by `yahoo_league_api` from 12/22/2026; weeks cached earlier are
+  read once more). Yahoo settles ratios on digits it does not show, so
+  comparing the totals again called 7 of 206 real matchups differently, the
+  Christmas forfeits included. Matchups that never happened use save
+  percentage rebuilt from saves over shots; GAAs level to the hundredth tie.
+  Checked on leagues 22705 and 5848: every team's season record equals
+  Yahoo's standings.
 - **Views:** the season (luckiest first, each team's place beside the one it
   deserved, the five unluckiest and luckiest weeks), a week (the league by how
   good a week each had), a team's season, and a team's week against all the

@@ -156,7 +156,29 @@ check("nor is a week still in progress short of anything",
       not luck.results(GINFO, GDAYS, [{**GWEEKS[0], "status": "midevent"}], 2)["weeks"][0]["teams"]["1"].get("short"))
 
 # --------------------------------------------------------------------------
-print("\n=== 5. the route ===")
+print("\n=== 5. Yahoo's own verdict ===")
+level = week(1, [("1", "2"), ("3", "4")], LADDER)
+level["matchups"][0]["winners"] = {G: "2", A: None, HIT: "1"}
+said = luck.results(INFO, [], [level], 0)["weeks"][0]["teams"]
+check("the real matchup is what Yahoo gave, on both sides, whatever the totals look like",
+      said["1"]["record"] == said["2"]["record"] == [1, 1, 1] and said["1"]["against"]["2"] == [1, 1, 1], said)
+check("a matchup Yahoo said nothing about is scored from its totals", said["3"]["record"] == [3, 0, 0], said["3"])
+going = luck.results(INFO, [], [{**level, "status": "midevent"}], 0)["weeks"][0]["teams"]
+check("nor is a verdict taken before the week is over", going["1"]["record"] == [3, 0, 0], going["1"])
+SVINFO = {"scoring": "head", "categories": [cat("26", "SV%", True)]}
+sv = {"1": {"26": .911, "25": 82, "24": 90}, "2": {"26": .911, "25": 112, "24": 123},
+      "3": {"26": .9, "25": 90, "24": 100}, "4": {"26": .9, "25": 90, "24": 100}}
+check("save percentages level to three digits are settled by saves over shots",
+      luck.results(SVINFO, [], [week(1, [("1", "3"), ("2", "4")], sv)], 0)["weeks"][0]["teams"]["1"]["against"]
+      == {"2": [1, 0, 0], "3": [1, 0, 0], "4": [1, 0, 0]})
+kept = [{**GWEEKS[0], "matchups": [{**GWEEKS[0]["matchups"][0], "winners": {G: "1", W: "1", GAA: "1"}},
+                                   GWEEKS[0]["matchups"][1]]}]
+lowered = luck.results(GINFO, GDAYS, kept, 2)["weeks"][0]["teams"]
+check("a short team Yahoo did not make forfeit means a lower minimum that week, for everyone",
+      not any(e.get("short") for e in lowered.values()) and lowered["1"]["against"]["3"] == [3, 0, 0], lowered)
+
+# --------------------------------------------------------------------------
+print("\n=== 6. the route ===")
 try:
     import app as app_module
     from routes import standalone_routes as routes
