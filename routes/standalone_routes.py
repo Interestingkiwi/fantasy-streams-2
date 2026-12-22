@@ -12,7 +12,7 @@ what the page sends.
 
 Author - Jason Druckenmiller
 Created - 9/16/2026
-Updated - 10/22/2026
+Updated - 12/22/2026
 """
 
 import logging
@@ -1404,6 +1404,7 @@ def player_detail(player_id):
 
         line_rows = game_lines.recent([player_id], season, games=player_card.LINE_HISTORY)
         line_rows = line_rows.get(str(player_id), [])
+        missed = game_lines.missed_since(line_rows[0], game_lines.team_games(season)) if line_rows else 0
         mates = {p for r in line_rows for p in [*(r.get('lineMates') or []), *(r.get('ppMates') or []),
                                                  *(m[0] for m in r.get('mates') or [])]}
         injuries, injury_date = _injuries()
@@ -1411,7 +1412,7 @@ def player_detail(player_id):
         card = player_card.card(
             player_id, projection[0] if projection else None, games, line_rows, _names(mates),
             schedule, _team_stats(), date.today(), start=start, end=end,
-            injury=injuries.get(str(player_id)), through=_scraped_through())
+            injury=injuries.get(str(player_id)), through=_scraped_through(), missed=missed)
         return jsonify({"status": "success", "season": _season_label(season),
                         "injuryDate": injury_date, **card})
     except Exception as exc:                      # noqa: BLE001

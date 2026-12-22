@@ -5191,6 +5191,7 @@
             // The lines and their shading follow the Stat Sourcing; the draft
             // board's rank prices the rest of a season, so it never does
             if (SOURCE_NAMES[pool.source]) parts.push(`per-game lines from ${SOURCE_NAMES[pool.source]}, Rank from the projections`);
+            parts.push("a dashed grey line pill: he missed his team's latest game");
             if (pool.formSeason) parts.push(`form from ${pool.formSeason}`);
             if (pool.injuryDate) parts.push(`ESPN injuries as of ${fmt(pool.injuryDate, { month: 'short', day: 'numeric' })}`);
             if (poolStale) parts.push('rosters or settings have changed — select Refresh');
@@ -5375,15 +5376,20 @@
         };
         const lineLabel = (unit, line) => (line == null ? '' : `${unit === 'D' ? 'D' : 'L'}${line}`);
 
+        const missedText = n => `he missed his team's last ${n === 1 ? 'game' : `${n} games`}`;
+
         // "L1 · PP2" for a player line from game_lines.latest, as a button that
-        // opens his card on Line & PP. Nothing when there is nothing to say.
+        // opens his card on Line & PP. Nothing when there is nothing to say. Grey
+        // when he missed his team's latest game: a scratch or a player sent down
+        // keeps the line he last had, and it is no longer his.
         function lineBadge(player) {
             const line = player.line;
             const parts = [lineLabel(line?.unit, line?.line), line?.ppUnit ? `PP${line.ppUnit}` : ''].filter(Boolean);
             if (!parts.length) return '';
-            const title = [line.line != null ? `${line.unit === 'D' ? 'Pair' : 'Line'} ${line.line} last game` : '',
-                line.ppUnit ? `power-play unit ${line.ppUnit} the last game his team had one` : ''].filter(Boolean).join('; ');
-            return `<button type="button" class="player-link line-badge" data-player="${esc(player.playerId)}" data-card-tab="lines"
+            const title = [line.line != null ? `${line.unit === 'D' ? 'Pair' : 'Line'} ${line.line} ${line.missed ? 'in his last' : 'last'} game` : '',
+                line.ppUnit ? `power-play unit ${line.ppUnit} the last game his team had one` : '',
+                line.missed ? `out of date: ${missedText(line.missed)}` : ''].filter(Boolean).join('; ');
+            return `<button type="button" class="player-link line-badge${line.missed ? ' line-badge-stale' : ''}" data-player="${esc(player.playerId)}" data-card-tab="lines"
                             title="${esc(title)}">${parts.join(' &middot; ')}</button>`;
         }
 
@@ -5635,10 +5641,12 @@
                        <p class="mt-1 text-gray-300">With ${mateList(pp.mates) || NONE}</p>
                        <p class="mt-1 text-xs text-gray-500">${esc(clockText(pp.seconds))} of his team&rsquo;s ${esc(clockText(pp.teamSeconds))} on the power play.</p>`
                     : `<p class="text-gray-300">Not on either unit ${esc(when(pp.date, pp.opponent))} &mdash; ${esc(clockText(pp.seconds))} of his team&rsquo;s ${esc(clockText(pp.teamSeconds))} on the power play.</p>`;
-            return `
+            const stale = lines.missed
+                ? `<p class="mb-3 text-amber-300">Out of date: ${esc(missedText(lines.missed))}${lines.team ? ` (${esc(lines.team)})` : ''}. This is where he played before that.</p>` : '';
+            return `${stale}
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="rounded-md border border-gray-700 p-3">
-                        <h3 class="text-xs uppercase tracking-wide font-semibold text-blue-300 mb-2">Last game &middot; ${esc(when(lines.date, lines.opponent))}</h3>
+                        <h3 class="text-xs uppercase tracking-wide font-semibold text-blue-300 mb-2">${lines.missed ? 'His last game' : 'Last game'} &middot; ${esc(when(lines.date, lines.opponent))}</h3>
                         <p class="flex items-baseline gap-2">${headline}</p>
                         ${lines.lineMates.length ? `<p class="mt-1 text-gray-300">With ${mateList(lines.lineMates)}</p>
                             <p class="mt-1 text-xs text-gray-500">All ${lines.unit === 'D' ? 'two' : 'three'} on together for ${esc(clockText(lines.lineSeconds))} at 5-on-5, of his ${esc(clockText(lines.evenSeconds))}.</p>` : ''}
@@ -5844,7 +5852,8 @@
             $('roster-view-note').innerHTML = `Nights in <span class="text-amber-300 font-semibold">yellow</span> he starts, in grey he sits.
                 Per-game projections are shaded against the league's regulars.
                 PP% is his share of his team's power play over his last 5 games; the arrows compare his last 20, 10 and 5 games with his season.
-                ${lastPlan.formSeason ? `Both come from the ${esc(lastPlan.formSeason)} season.` : ''}`;
+                ${lastPlan.formSeason ? `Both come from the ${esc(lastPlan.formSeason)} season.` : ''}
+                A dashed grey line pill is out of date: he missed his team's latest game.`;
 
             const goalieCodes = new Set(setup.categories.filter(c => c.goalie).map(c => c.code));
             const codes = lastPlan.categories || [];
