@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <script src="{{ url_for('static', filename='fantasy-weeks.js') }}"></script>
+    <script src="{{ url_for('static', filename='week-insights.js') }}"></script>
 </head>
 <body class="bg-gray-900 text-gray-200 flex flex-col min-h-screen">
 
@@ -73,6 +74,7 @@
             <button type="button" role="tab" class="page-tab" data-tab="lineups" aria-controls="tab-lineups" aria-selected="false">Lineups</button>
             <button type="button" role="tab" class="page-tab" data-tab="free-agents" aria-controls="tab-free-agents" aria-selected="false">Free Agents</button>
             <button type="button" role="tab" class="page-tab" data-tab="goalies" aria-controls="tab-goalies" aria-selected="false">Goalie Planning</button>
+            <button type="button" role="tab" class="page-tab" data-tab="insights" aria-controls="tab-insights" aria-selected="false">Week Insights</button>
             <button type="button" role="tab" class="page-tab" data-tab="history" aria-controls="tab-history" aria-selected="false">Season History</button>
         </div>
         <p id="plan-status" class="text-xs text-gray-500 -mt-1"></p>
@@ -464,6 +466,64 @@
         </section>
         </div>
 
+        <!-- Week Insights (experimental): static/week-insights.js draws it -->
+        <div id="tab-insights" role="tabpanel" class="tab-panel hidden flex flex-col gap-4 sm:gap-6">
+        <section class="bg-gray-800 rounded-lg border border-gray-700 overflow-hidden">
+            <div class="p-3 sm:p-4 border-b border-gray-700 flex flex-col gap-3">
+                <div>
+                    <h2 class="text-lg font-semibold text-white">Week Insights <span class="text-[10px] font-semibold uppercase px-1 rounded bg-purple-700 text-white align-middle">Experimental</span></h2>
+                    <p class="text-xs text-gray-500 mt-0.5">Which players at the end of your roster are spare this week, from which night, and the drop and pickup that do the most for the whole week. Nothing here changes your lineups.</p>
+                </div>
+                <div class="flex flex-wrap items-end gap-3">
+                    <div>
+                        <label for="insights-moves" class="block mb-1 text-xs font-medium text-gray-400">Moves this week</label>
+                        <select id="insights-moves" class="form-select p-2 text-sm">
+                            <option value="1">Up to 1</option><option value="2">Up to 2</option><option value="3">Up to 3</option><option value="4">Up to 4</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="insights-next" class="block mb-1 text-xs font-medium text-gray-400">Next week counts</label>
+                        <select id="insights-next" class="form-select p-2 text-sm">
+                            <option value="0">Not at all</option><option value="0.25">As a bonus</option><option value="1">As much as this week</option>
+                        </select>
+                    </div>
+                    <p id="insights-status" class="text-xs text-gray-400" aria-live="polite"></p>
+                </div>
+                <div>
+                    <div class="flex items-center gap-3 mb-1">
+                        <span class="text-xs font-medium text-gray-400">Players you would drop</span>
+                        <button id="insights-drops-reset" type="button" class="hidden text-xs text-blue-300 hover:text-white py-2">Back to suggested</button>
+                    </div>
+                    <div id="insights-drops" class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1"></div>
+                </div>
+                <p id="insights-notes" class="text-xs text-gray-500"></p>
+            </div>
+            <div id="insights-plan"></div>
+        </section>
+        <section class="bg-gray-800 rounded-lg border border-gray-700 overflow-hidden">
+            <div class="p-3 sm:p-4 border-b border-gray-700">
+                <h2 class="text-lg font-semibold text-white">Who is spare, and when</h2>
+                <p class="text-xs text-gray-500 mt-0.5">Needed: his seat would be empty without him. Covered: a teammate already on your roster would start instead. Spare from the first night after he is last needed. Each player is judged on his own: two who cover each other cannot both go.</p>
+            </div>
+            <div id="insights-spare" class="overflow-x-auto"></div>
+        </section>
+        <section class="bg-gray-800 rounded-lg border border-gray-700 overflow-hidden">
+            <div class="p-3 sm:p-4 border-b border-gray-700">
+                <h2 class="text-lg font-semibold text-white">Every drop, every night</h2>
+                <p class="text-xs text-gray-500 mt-0.5">What the week gains by dropping each player that night for the best pickup, named under it. Select one to see what changes.</p>
+            </div>
+            <div id="insights-grid" class="overflow-x-auto"></div>
+            <div id="insights-detail"></div>
+        </section>
+        <section class="bg-gray-800 rounded-lg border border-gray-700 overflow-hidden">
+            <div class="p-3 sm:p-4 border-b border-gray-700">
+                <h2 class="text-lg font-semibold text-white">Trending free agents</h2>
+                <p class="text-xs text-gray-500 mt-0.5">Added in more Yahoo leagues this week, or playing clearly above their own season. That only picks who is listed: what each adds still comes from the projections. Yellow nights he would start for you.</p>
+            </div>
+            <div id="insights-trending"></div>
+        </section>
+        </div>
+
         <!-- Season History: what has happened in the league. One section at a
              time - a future one is a button here, a panel below and an entry
              in HISTORY_TABS. -->
@@ -788,7 +848,7 @@
         // Every panel is in the page and kept current whichever is showing, so
         // switching is only visibility: nothing re-plans or re-fetches. A hash
         // (#matchup) opens a tab directly; otherwise the last one comes back.
-        const TABS = ['league', 'matchup', 'lineups', 'free-agents', 'goalies', 'history'];
+        const TABS = ['league', 'matchup', 'lineups', 'free-agents', 'goalies', 'insights', 'history'];
 
         function selectTab(name) {
             if (!TABS.includes(name)) name = 'league';
@@ -806,6 +866,7 @@
                 // when the tab is first opened rather than on every plan.
                 if (tab.dataset.tab === 'free-agents') ensurePool();
                 if (tab.dataset.tab === 'goalies') loadGoalies();
+                if (tab.dataset.tab === 'insights') WeekInsights.open();
                 if (tab.dataset.tab === 'history') showHistory();
             }));
         window.addEventListener('hashchange', () => selectTab(location.hash.slice(1)));
@@ -4718,6 +4779,7 @@
                 if (!data.matchup) gridSide = 'mine';
                 renderPlan(data);
                 renderRoster();
+                WeekInsights.changed();
             } catch (error) {
                 if (requestId !== planRequest) return;
                 $('plan-status').textContent = '';
@@ -6328,6 +6390,25 @@
                 goalieLoading = false;
             }
         }
+
+        // --- Week Insights ----------------------------------------------------
+        // static/week-insights.js draws the tab; this is all it needs of the page
+        WeekInsights.init({
+            esc, fmt, playerLink, lineBadge, trendMark, planBody,
+            today: localToday,
+            rostered: () => [...rosteredIds()].map(asId),
+            // Lowest on the season first: they are the ones worth asking about
+            roster: () => {
+                const ranks = new Map((lastPlan?.players || []).map(p => [String(p.playerId), p.seasonRank ?? 1e9]));
+                const planned = rosterOnLastNight();
+                const out = new Set(rosters.mine.filter(p => p.out).map(p => String(p.id)));
+                return planned.filter(id => playersById.has(id) && !out.has(id))
+                    .sort((a, b) => (ranks.get(b) ?? 0) - (ranks.get(a) ?? 0))
+                    .map(id => ({ id, name: playersById.get(id).fullName }));
+            },
+            // Saving re-plans, which brings the tab up to date with them
+            addMoves: list => saveMoves([...weekMoves(), ...list.map(m => ({ add: asId(m.add), drop: asId(m.drop), date: m.date }))]),
+        });
 
         // --- Load ------------------------------------------------------------
         async function getJSON(url) {

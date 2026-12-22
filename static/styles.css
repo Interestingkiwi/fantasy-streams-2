@@ -216,6 +216,26 @@ input.terminal {
     background-color: #2563EB;
 }
 
+/* --- Week Insights ----------------------------------------------------------- */
+/* A drop-and-night cell of the grid: a button filling its table cell. */
+.insight-cell {
+    display: block;
+    width: 100%;
+    min-width: 6.5rem;
+    padding: 0.5rem;
+    text-align: left;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    border-radius: 0.375rem;
+}
+
+.insight-cell:hover { background-color: var(--fs-surface-hover); }
+
+.insight-cell[aria-pressed="true"] {
+    border-color: #2563EB;
+    background-color: var(--fs-surface-hover);
+}
+
 /* --- Sub-tabs ---------------------------------------------------------------- */
 /* A page tab's own sections - Season History's Transactions, Transaction
    Results and Bench Points. A lighter second row under the page tabs: text,
