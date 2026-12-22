@@ -12,7 +12,7 @@ what the page sends.
 
 Author - Jason Druckenmiller
 Created - 9/16/2026
-Updated - 10/22/2026
+Updated - 12/22/2026
 """
 
 import logging
@@ -40,10 +40,12 @@ import player_pool
 import stat_sourcing
 import trade_results
 import transaction_results
+import week_insights
 import week_planner
 import yahoo_matchup
 import yahoo_rosters
 import yahoo_league_api
+import yahoo_ownership
 import yahoo_transactions
 from db import engine, fetch_all
 from lineup_utils import GENERIC_SLOTS, NON_STARTING_SLOTS
@@ -776,14 +778,15 @@ def setup():
 
 def _season_values(week, body):
     """
-    {playerId: {value, rank}} from the draft board's own ranking, for judging
-    which rostered players are cheap to drop.
+    {playerId: {value, rank}} from the draft board's own ranking maths, for
+    judging which rostered players are cheap to drop - on the Stat Sourcing's
+    rows (`Week.sourced`), so a preseason favourite who has disappointed falls.
 
     The same call `/draft-prep/api/rank-players` makes, with the league's
     draft-prep roster shape (`draft_slots`, `roster_mode`) and team count
-    (`num_teams`) when the page sends them, so a drop suggestion and the draft
-    board agree about who is worth what. Without a roster shape the ranking
-    falls back to raw value, as it does on the board.
+    (`num_teams`) when the page sends them, so on the projections a drop
+    suggestion and the draft board agree about who is worth what. Without a
+    roster shape the ranking falls back to raw value, as it does on the board.
     """
     columns = {code: column for column, code in week_planner.COLUMN_TO_CATEGORY.items()}
     if week.points:
@@ -802,10 +805,8 @@ def _season_values(week, body):
         num_teams = int(body.get('num_teams') or 0) or None
     except (TypeError, ValueError):
         num_teams = None
-    # The projections, whatever the Stat Sourcing: this is the draft board's
-    # rank, which prices the rest of a season
     ranked = calculate_player_ranks(
-        [dict(p) for p in week.projections], active, league_mode=mode,
+        [dict(p) for p in week.sourced], active, league_mode=mode,
         goalie_stat_keywords=goalie_stats, num_teams=num_teams,
         roster_slots=body.get('draft_slots') or None,
         roster_mode='group' if body.get('roster_mode') == 'group' else 'split',
@@ -874,7 +875,7 @@ def _adopt_nhl_ids(body, former):
         except (TypeError, ValueError, OverflowError):
             return value
 
-    for field in ('roster', 'out', 'opponent', 'opponent_out', 'rostered'):
+    for field in ('roster', 'out', 'opponent', 'opponent_out', 'rostered', 'droppable'):
         if isinstance(body.get(field), list):
             body[field] = [swap(v) for v in body[field]]
     for move in body.get('moves') if isinstance(body.get('moves'), list) else []:
@@ -1337,6 +1338,137 @@ def free_agent_pool():
         return _error(str(exc), 400)
     except Exception as exc:                      # noqa: BLE001
         log.exception("Standalone free agent pool failed.")
+        return _error(str(exc), 500)
+
+
+def _insights_state(body):
+    """
+    The `week_insights.Insights` for a request: the planned week, next week
+    and who may be picked up. Body as `_request_plan`, plus rostered, next_start
+    / next_end, today, and next_weight (0-1, next week's share of a plan's
+    score).
+
+    Nights before `today` are left out whatever the page's window, since no
+    move can be made on one. Free agents ESPN has out past the first night are
+    not suggested; day-to-day is a doubt, not an absence.
+    """
+    try:
+        today = date.fromisoformat(str(body.get('today'))).isoformat()
+    except ValueError:
+        today = None
+    if today and str(body.get('start')) < today:
+        if str(body.get('end')) < today:
+            raise BadRequest("That week is over. Pick this week or a later one.")
+        body['start'] = today
+
+    week, rosters, _unmapped = _request_plan(body)
+    next_week = None
+    try:
+        next_dates = _dates_between(str(body['next_start']), str(body['next_end']))
+    except (KeyError, ValueError):
+        next_dates = []
+    # A copy of the week on other dates: same players, same scoring
+    if next_dates:
+        next_week = week.on(next_dates)
+        if not next_week.games_on:
+            next_week = None
+
+    if not week.games_on:
+        raise BadRequest("No NHL games left to plan that week.")
+
+    injuries, _as_of = _injuries()
+    first = week.dates[0]
+    hurt = [key for key, note in injuries.items()
+            if not note['stale'] and str(note.get('status') or '').lower() != 'day-to-day'
+            and str(note.get('returnDate') or '9999')[:10] > first]
+    try:
+        next_weight = min(1.0, max(0.0, float(body.get('next_weight', week_insights.NEXT_WEIGHT))))
+    except (TypeError, ValueError):
+        next_weight = week_insights.NEXT_WEIGHT
+
+    return week_insights.Insights(
+        week, rosters['roster'],
+        [*(body.get('rostered') or []), *rosters['opponent']], next_week=next_week,
+        out=rosters['out'], opponent=rosters['opponent'], opponent_out=rosters['opponent_out'],
+        banked=rosters['banked'], moves=rosters['moves'], goalie_stats=rosters['goalie_stats'],
+        goalie_minimum=rosters['goalie_minimum'], season=_season_values(week, body),
+        unavailable=hurt, next_weight=next_weight)
+
+
+@standalone_bp.route('/api/insights', methods=['POST'])
+def week_insights_view():
+    """
+    Who on the roster is spare this week, from which night, and the best
+    pickup for every drop and night (`week_insights`). Body as
+    `_insights_state`, plus optionally droppable (playerIds to consider
+    dropping; the roster's lowest on the season without it) and max_moves.
+    """
+    try:
+        body = request.get_json(silent=True) or {}
+        state = _insights_state(body)
+        droppable = body.get('droppable')
+        try:
+            max_moves = int(body.get('max_moves') or 2)
+        except (TypeError, ValueError):
+            max_moves = 2
+        return jsonify({"status": "success", "source": body.get('source') or stat_sourcing.PROJECTED,
+                        **week_insights.insights(
+            state, droppable if isinstance(droppable, list) else None, max_moves)})
+    except BadRequest as exc:
+        return _error(str(exc), 400)
+    except Exception as exc:                      # noqa: BLE001
+        log.exception("Standalone week insights failed.")
+        return _error(str(exc), 500)
+
+
+# A free agent is trending when Yahoo's managers added him this much in a week
+# (percentage points of leagues), or his last 5 or 10 games beat his season.
+TREND_OWNED_CHANGE = 2
+TREND_ARROW_POINTS = 3
+
+
+@standalone_bp.route('/api/insights/trending', methods=['POST'])
+def week_insights_trending():
+    """
+    Free agents on the way up - on more Yahoo rosters than a week ago, or
+    clearly ahead of their own season lately - and what each would do for this
+    week. Body as `_insights_state`, plus droppable. `ownership` is false when
+    Yahoo could not be asked, and the rest still answers.
+    """
+    try:
+        body = request.get_json(silent=True) or {}
+        state = _insights_state(body)
+        week = state.week
+        free = [str(p['playerId']) for p in week.valued
+                if str(p['playerId']) not in state.rostered and week.games_for(p)]
+        owned, asked = {}, True
+        try:
+            owned = yahoo_ownership.by_player(yahoo_ownership.fetch(), week.projections,
+                                              player_pool.aliases())
+        except yahoo_ownership.OwnershipError as exc:
+            log.warning("%s", exc)
+            asked = False
+        forms, form_season = player_form.forms(free, week.points or week.flat)
+        lines = game_lines.latest(free, form_season)
+
+        signals = {}
+        for key in free:
+            form = forms.get(key) or {}
+            trends = form.get('trends') or {}
+            change = (owned.get(key) or {}).get('change', 0)
+            arrows = sum({'up': 1, 'down': -1}.get(trends.get(w), 0) for w in ('L10', 'L5'))
+            if change < TREND_OWNED_CHANGE and arrows <= 0:
+                continue
+            signals[key] = {'score': change + TREND_ARROW_POINTS * arrows,
+                            **(owned.get(key) or {}), 'trends': trends,
+                            'pp': form.get('pp'), 'line': lines.get(key)}
+        droppable = body.get('droppable')
+        return jsonify({"status": "success", "ownership": asked, **week_insights.trending(
+            state, signals, droppable if isinstance(droppable, list) else None)})
+    except BadRequest as exc:
+        return _error(str(exc), 400)
+    except Exception as exc:                      # noqa: BLE001
+        log.exception("Standalone trending free agents failed.")
         return _error(str(exc), 500)
 
 

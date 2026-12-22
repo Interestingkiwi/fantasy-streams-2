@@ -67,10 +67,11 @@ optimiser overruling them.
 
 Author - Jason Druckenmiller
 Created - 9/16/2026
-Updated - 10/12/2026
+Updated - 12/22/2026
 """
 
 import bisect
+import copy
 import math
 from collections import defaultdict
 from datetime import date
@@ -155,6 +156,8 @@ class Week:
         self.slots = starting_slots(roster_slots)
         self.schedule = schedule
         self.projections = pool
+        # What players are valued on, for whatever ranks them (the season rank)
+        self.sourced = pool if values is None else values
 
         if points:
             self.flat = dv.points_weights(points, categories)
@@ -181,14 +184,7 @@ class Week:
                                        weights=self.flat, pim_positive=pim_positive)
         self.by_id = {str(row.get('playerId')): row for row in self.valued}
 
-        self.dates = sorted({str(d) for d in dates})
-        wanted = set(self.dates)
-        week_rows = [(str(d), h, a) for d, h, a in schedule if str(d) in wanted]
-        self.facing = ops.opponents_on(week_rows)
-        self.home_teams, self.games_on = defaultdict(set), defaultdict(int)
-        for game_date, home, _away in week_rows:
-            self.home_teams[game_date].add(home)
-            self.games_on[game_date] += 1
+        self._set_dates(dates)
 
         self.season_games = defaultdict(int)
         for _day, home, away in schedule:
@@ -201,6 +197,28 @@ class Week:
         self._probabilities = {}
         self._rows = {}
         self._heat_pools = None
+
+    def _set_dates(self, dates):
+        """The nights being planned, and who plays whom on them."""
+        self.dates = sorted({str(d) for d in dates})
+        wanted = set(self.dates)
+        week_rows = [(str(d), h, a) for d, h, a in self.schedule if str(d) in wanted]
+        self.facing = ops.opponents_on(week_rows)
+        self.home_teams, self.games_on = defaultdict(set), defaultdict(int)
+        for game_date, home, _away in week_rows:
+            self.home_teams[game_date].add(home)
+            self.games_on[game_date] += 1
+
+    def on(self, dates):
+        """
+        The same league and players over other nights - next week, say -
+        without valuing the pool again. Goalie start odds are the season's,
+        so the two share them.
+        """
+        other = copy.copy(self)
+        other._set_dates(dates)
+        other._rows = {}
+        return other
 
     @property
     def adjusted(self):
@@ -475,7 +493,7 @@ def free_agents(week, roster, rostered, out=None, opponent=None, opponent_out=No
     **Drops come from the season, not the week.** A one-week gain says nothing
     about what a player is worth in March, so a suggested drop is one of the
     roster's weakest on `season` - {playerId: {value, rank}}, the draft board's
-    value over replacement - and never a player marked out, since injured
+    value over replacement on the Stat Sourcing's rows - and never a player marked out, since injured
     players are often stashed rather than cut. It has to be the draft board's
     number: lineup values are per game and not comparable between a goalie and
     a skater, and ranking drops on them suggested cutting Ilya Sorokin, the
@@ -993,7 +1011,7 @@ def _candidate(week, player, drop_id, gains, season=None):
     }
 
 
-def _drop_candidates(week, roster_ids, out, moves, season=None):
+def _drop_candidates(week, roster_ids, out, moves, season=None, count=DROP_CANDIDATES):
     """
     The roster's weakest players over the season, weakest first.
 
@@ -1017,7 +1035,7 @@ def _drop_candidates(week, roster_ids, out, moves, season=None):
             value = _number(player.get('value')) * games
         scored.append((value, player_id))
     scored.sort()
-    return [player_id for _value, player_id in scored[:DROP_CANDIDATES]]
+    return [player_id for _value, player_id in scored[:count]]
 
 
 def _lineup_value(players, slots, weights, seated=False):

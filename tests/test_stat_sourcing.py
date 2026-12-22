@@ -11,8 +11,8 @@ What is pinned is what would be easy to get quietly wrong:
   rate so far - per start for a goalie, with GAA over his own seconds;
 - a player with no games keeps his projection and says so, and a skater never
   picks up a goalie column;
-- the category weights and the draft board's rank stay on the projections
-  whatever the source;
+- the category weights stay on the projections whatever the source, while the
+  season rank (and so the suggested drops) follows it;
 - the Free Agents table's per-game lines and shading, and the order of the
   recommendations, follow the source as the plan does.
 
@@ -216,6 +216,7 @@ print("\n=== 4. against the database and the routes ===")
 
 try:
     from app import app
+    from routes import standalone_routes
     from db import fetch_all
 
     season = ss.schedule_season([(r['gameDate'], None, None) for r in fetch_all(
@@ -252,9 +253,9 @@ try:
           players and all(p.get('statSource') in ('season', 'projection') for p in players.values()))
     check("projected plans carry no such mark",
           all('statSource' not in p for p in projected.get('players', [])))
-    check("the draft board's rank is the same whichever the source",
+    check("the season rank follows the source",
           {p['playerId']: p['seasonRank'] for p in projected.get('players', [])}
-          == {p['playerId']: p['seasonRank'] for p in todate.get('players', [])})
+          != {p['playerId']: p['seasonRank'] for p in todate.get('players', [])})
     pool_reply = client.post('/standalone/api/free-agents/pool', json={**body, 'source': 'todate'})
     check("the free agent pool takes the source too", pool_reply.status_code == 200
           and all('statSource' in p for p in pool_reply.get_json()['players'][:20]))
@@ -268,9 +269,29 @@ try:
     check("one who has not keeps his projected line",
           all(p['perGame'] == pool_projected[i]['perGame']
               for i, p in pool_todate.items() if p.get('statSource') == 'projection'))
-    check("the free agents' draft-board rank is the same whichever the source",
-          {i: p.get('seasonRank') for i, p in pool_projected.items()}
-          == {i: p.get('seasonRank') for i, p in pool_todate.items()})
+    # A made-up season: the best and worst free skaters on the projections
+    # trade lines, and their ranks have to trade too
+    free = sorted((p for p in pool_projected.values()
+                   if p.get('seasonRank') and p.get('positionCode') != 'G'),
+                  key=lambda p: p['seasonRank'])
+    hyped, sleeper = str(free[0]['playerId']), str(free[-1]['playerId'])
+    real_sourced = standalone_routes._sourced
+
+    def swapped(source, projections, schedule):
+        rows = {str(p['playerId']): p for p in projections}
+        lines = {i: {k: v for k, v in rows[j].items() if k.startswith('proj')}
+                 for i, j in ((hyped, sleeper), (sleeper, hyped))}
+        return [{**p, **lines.get(str(p['playerId']), {})} for p in projections]
+    standalone_routes._sourced = swapped
+    try:
+        ranks = {str(p['playerId']): p.get('seasonRank') for p in client.post(
+            '/standalone/api/free-agents/pool', json={**body, 'source': 'combined'}).get_json()['players']}
+    finally:
+        standalone_routes._sourced = real_sourced
+    check("a hyped free agent having a poor season falls, and the sleeper rises",
+          ranks[hyped] > free[0]['seasonRank'] and ranks[sleeper] < free[-1]['seasonRank']
+          and ranks[sleeper] < ranks[hyped],
+          (free[0]['seasonRank'], ranks[hyped], free[-1]['seasonRank'], ranks[sleeper]))
 
     app.config['STAT_SOURCING_PREVIEW'] = False
     original = ss.opens_on

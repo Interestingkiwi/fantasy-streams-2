@@ -84,6 +84,10 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
   and ranks the season's trades by how one-sided they were. See *Season
   History: trade results*.
 
+- **Week Insights** (12/22/2026, experimental): a League Home tab on who is
+  spare this week and from which night, comparing whole weeks with each drop
+  and pickup made. Separate from the Lineups tab. See *The Week Insights tab*.
+
 - **Moving off Render to a self-hosted desktop** (12/11/2026, in progress).
   Personal use only: Docker Compose on the author's Windows desktop (Postgres,
   gunicorn, and `selfhost/scheduler.py` in place of the Render cron), live
@@ -144,6 +148,9 @@ Deployed on Render (fantasystreams.app); `main` deploys on push. Author: Jason D
 | `injury_report.py` | ESPN's injury report into `current_injuries`, every night; and how the page reads it (`by_player`, stale notes). See *Injuries* |
 | `week_planner.py` | `Week` (the roster-independent setup), `plan_week` and the `free_agents` search; pure, the route loads the rows. Also manual lineups (`manual_lineup`, `seat_order`) |
 | `week_planner.available` | Every free agent as a player line for the Free Agents table (see *The Free Agents tab*) |
+| `week_insights.py` | Pure: who is spare and from which night, the best pickup for every drop and night, and a chain of moves, each a whole week re-planned. See *The Week Insights tab* |
+| `yahoo_ownership.py` | Who managers across Yahoo are adding this week, from Yahoo's public player list; asked fresh, never stored. See *The Week Insights tab* |
+| `static/week-insights.js` | Draws the Week Insights tab; the page hands it what it needs in one `init` call |
 | `goalie_planning.py` | Whether one more goalie start is worth the risk: outcomes, minutes and the limits. See *The Goalie Planning tab* |
 | `goalie_ratios.py` | Pure: each side's projected GAA and save percentage from its goalie seats and week so far, their spread, and the odds of winning each. See *GAA and save percentage in the matchup* |
 | `goalie_minimum.py` | Pure: each side's chance of reaching the league's goalie minimum, and the forfeit that falling short costs. See *The goalie minimum* |
@@ -858,7 +865,7 @@ and these routes still read nothing but what is posted.
 (`Interestingkiwi/fantasy-streams`, `templates/home.html`). A settings bar up
 top holds what every sub-page reads — **Your Team**, **Fantasy Week** (with
 *Only nights still to play*) and **Stat Sourcing**. Below it is a row of
-sub-page tabs, **League · Matchup · Lineups · Free Agents · Goalie Planning · Season History**,
+sub-page tabs, **League · Matchup · Lineups · Free Agents · Goalie Planning · Week Insights · Season History**,
 and the chosen one fills the panel under it. The site-wide nav keeps the corner
 the old Logout button had. Season History holds Transactions, Transaction
 Results, Trade Results and Bench Points; the old site's category strength, and
@@ -931,7 +938,7 @@ Built to the old site's Lineups roster view. From the top:
   player's nights this week (yellow when he starts, grey when he sits, struck
   through when he is out), who he plays, games and expected starts, and his
   games next week. Then PP%, trend arrows for his last 20, 10 and 5 games plus
-  H/A for his next game, his draft-board rank, and his unadjusted per-game line
+  H/A for his next game, his season rank, and his unadjusted per-game line
   shaded against the pool. A goalie's name carries his share of starts, and a
   skater's the old site's `L1 · PP1` badge (`game_lines.latest`: his line last
   game, and his unit the last game his team had a power play).
@@ -943,8 +950,8 @@ The server supplies all of it. `plan_week` gives every player his `nights`
 (start / bench / out), `nextWeek` (from `next_start` / `next_end`), `perGame`
 and `heat`. `heat` is where his line ranks among regulars of his kind: at least
 20 projected games or starts, since a call-up's 3-game rate would set the
-scale, and flipped for GA and GAA. The route adds `seasonRank`, the same draft-board
-ranking the free-agent drops use (so it takes `num_teams` / `draft_slots` /
+scale, and flipped for GA and GAA. The route adds `seasonRank`, the draft board's
+ranking on the chosen Stat Sourcing, which the free-agent drops use (so it takes `num_teams` / `draft_slots` /
 `roster_mode`, which every plan request now sends), and `form` from
 `player_form`.
 
@@ -1087,7 +1094,7 @@ recommendations only, which decided for the user; the ranked list now sits
 behind **See recommendations** in a modal.
 
 Each row carries his nights this week and whom against, games, next week's
-nights, PP%, the trend arrows and H/A, his draft-board rank, and his per-game
+nights, PP%, the trend arrows and H/A, his season rank, and his per-game
 line shaded against the pool. Goalies are a separate table, with the share of
 his team's starts on the name (after his usage - see *In season*): a per-start
 line beside a skater's per-game one otherwise reads as far better than it is.
@@ -1122,7 +1129,7 @@ lines). Anything that re-plans marks it stale and the summary says to Refresh.
 **A Stat Sourcing change reloads it** instead (now if the tab is showing,
 otherwise when it is next opened), since every line in it is on the old
 source, and a search from another source re-runs when the recommendations are
-opened. What moves with the source and what does not (Rank) is under *Stat
+opened. What moves with the source and what does not is under *Stat
 Sourcing*. Of two loads in flight, only the newest is drawn.
 
 **`faMetric` is kept apart from `faResults`.** Scoring one pair from the Add
@@ -1147,7 +1154,8 @@ pins that the gain shown equals re-planning the week with the move made.
 gain (earliest on a tie); the user can pick any night, and the table keeps their
 pick when the drop changes. The planned move carries whatever they chose.
 
-**Suggested drops come from the draft board, not the lineup engine.** A one-week
+**Suggested drops come from the draft board's ranking, on the Stat Sourcing,
+not from the lineup engine.** A one-week
 gain says nothing about March, so drops are the roster's lowest on
 `value_over_replacement` from `calculate_player_ranks` — the same call the draft
 board makes, with the league's `fs_rosterSlots` / `fs_rosterMode` and team count
@@ -1283,6 +1291,48 @@ never projected them cannot be read for them.
 A week of shutouts so far has no GA to invert, so its minutes come from the
 shots faced instead (`MINUTES_PER_SHOT`, 2.17, measured over 2025-26).
 Before 10/7/2026 such a week counted no minutes at all.
+
+### The Week Insights tab (`week_insights.py`, experimental)
+
+**Which of two interchangeable players goes, and on which night.** A plays
+Monday, Thursday, Saturday; B plays Tuesday, Thursday, Saturday; one has a
+seat on Thursday and Saturday. A can be the better player and still the one to
+drop, because his spot is free from Tuesday and B's only from Wednesday. So
+nothing here compares two players: every (drop, night) is paired with its best
+pickups and **the whole week is planned again** (`week_planner._run` /
+`_metric`), and those are compared. A gain is the one the Free Agents tab gives
+the same move, which a test pins. `test_week_insights` works the A/B case by
+hand.
+
+- **Drops** are the roster's `DEFAULT_DROPS` (4) lowest on the season (the
+  season rank, on the Stat Sourcing), or
+  whoever the user ticks (up to 8). Never a player marked Out.
+- **Who is spare:** each night he is *needed* (his seat would be empty without
+  him), *covered* (a teammate on the roster would start instead), sits or is
+  idle; spare from the first night after he is last needed. Each player is
+  judged alone, so two who cover each other cannot both go.
+- **The search** narrows as the free-agent one does: free agents are screened
+  on the week *and on each night* (a one-game player on the one open night is
+  the point), scored night by night under the plan's weights, and the best two
+  for each (drop, night) planned exactly. Further moves are found greedily with
+  the first made, and may drop an earlier pickup. A move adding less than
+  `MIN_STEP` is not suggested. ~0.6 s with three moves.
+- **Next week is a bonus** (`next_weight`: 0, a quarter by default, or full).
+  Next week is planned with and without the move against the mirror of the
+  roster as it stands, since its opponent is not known here: an even matchup,
+  in the same unit. The quarter is a judgement, not a measurement.
+- **Trending** (`/api/insights/trending`, a second request) lists free agents
+  whose Yahoo rostered share rose 2+ points this week, or whose last 10 or 5
+  games beat their season, each with his best drop and night. Signals choose
+  who is listed and never touch a projection (*Hot goalies do not stay hot*).
+  Without Yahoo it says so and uses form alone.
+- **Nights before today are left out** whatever the week box says, nights set
+  by hand are ignored, and free agents ESPN has out are not suggested.
+- **It writes only planned moves**, on a button, to `fs_standaloneMoves`. Its
+  own settings are `fs_weekInsights`, per device.
+
+Not modelled: waivers, weekly add limits (cap the moves instead), and what the
+dropped player is worth later - his season rank is shown for that.
 
 ### GAA and save percentage in the matchup (`goalie_ratios.py`)
 
@@ -2031,31 +2081,37 @@ Totals come from one SQL aggregate (`season_sums`) per request; a goalie's are
 over his **starts only**, since a relief outing is not a start. Projected
 games and starts are kept: goalie start odds are balanced against them.
 
-Three things deliberately stay on the projections:
+Two things deliberately stay on the projections:
 
 - **The category weights.** `Week(values=...)` values players on the source's
   rows but takes σ from `pool`, the projections — a few weeks' rates spread
   far wider than the true ones and would re-weight the league.
-- **The draft board's rank** (`seasonRank`, the drop suggestions): it prices
-  the rest of a season. `_season_values` reads `week.projections`.
 - **A player with no games** keeps his projected line, marked
   `statSource: 'projection'`; the roster view's GP column shows `proj` for him
   and his games for everyone else. An injured starter would otherwise be
   planned at nothing.
 
+**The season rank follows the source** (12/22/2026): `seasonRank`, shown as
+Rank and behind the suggested drops, is the draft board's ranking run on
+`Week.sourced`. It stayed on the projections until then, on the reasoning that
+it prices the rest of a season - but by December it kept Porter Martone at #129
+(Combined #327, his season #623) and offered Philip Broberg as a drop at #230
+(#107, #48), ranks in a sample 12-team category league. Season to date ranks a
+goalie on a handful of starts at face value; Combined does not.
+
 **On the Free Agents tab** (10/19/2026), as in the Lineups roster view: each
 free agent's per-game line and its shading (`heat`, against regulars on the
 same source), the GP column, and the recommendations (screen, shortlist and
 exact pass all score `week.valued`, so their order changes) follow the source.
-Rank (`seasonRank`) and the suggested drops do not, and neither do PP%, the
-trend arrows or H/A, which are his games whatever the source. The server
+So do Rank and the suggested drops. PP%, the trend arrows and H/A do not:
+they are his games whatever the source. The server
 always did this; the page did not show it, so a switch looked like it changed
 nothing. The list was only marked stale, with a note at the end of its summary,
-until Refresh, and it sorts by Rank, which a refresh leaves in the same order.
+until Refresh.
 Now a source change reloads the list at once if the tab is showing, or when
 it is next opened (the pool remembers its `source`). A search found on another
 source runs again when the recommendations are opened. The summary says
-"per-game lines from Combined, Rank from the projections". A page opened on
+"per-game lines and Rank from Combined". A page opened on
 the Free Agents tab now loads its list too; before, it waited for Refresh.
 
 **Combined: `(k × projected rate + n × season rate) / (k + n)`** after n
@@ -2730,8 +2786,9 @@ under a test guid and deleting them again, so a database must be reachable.
 | `test_game_lines.py` | lines from a game built shift by shift: 5-on-5 and power-play seconds counted from the skaters on the ice (an empty net is neither, goalies never in a set), line 1 the offensive line even when the checking line is out longer together, PP units from shared power-play time, a skater with no position on no line, the badge's unit from the last game with a power play; then that every game this season has lines and no line or unit is oversized |
 | `test_player_card.py` | the card with no database for the maths: ratios rebuilt from summed parts (and a goalie's GAA over his own seconds), an uncollected column missing rather than zero, windows only once played and arrows by `player_form`'s test on counting stats only, a goalie's starts against scraped team games with rest since his last appearance, opponent ranks kindest-first (a goalie's shots the other way); then the route's 404, 400 and both kinds of card |
 | `test_in_season.py` | the in-season pool with no database for the maths: an imported rookie's stand-in id re-keyed to the NHL id his games are under once he has played - one player, on his rookie projection plus his games under Combined and Season to date, never a second "no projection" row - matched by name with team then position settling look-alikes, never to a projected player or a skater for a goalie, and found once by the name pool; a player moved to the team of his latest game and no other; an unprojected skater's line Combined's blend against his position's league rate at his ice time (PP stats per PP second, plus/minus against zero) that `daily_value` reads back, his projected games his share since his first; an unprojected goalie per start, none for relief only; Combined leaving a built row, Season to date reading it back; goalie usage counted on his current team from his first game (a trade, the new team only), blended after the team is reconciled, his per-start line unchanged, an imported rookie's appearances standing in; a goalie ESPN has on IR out from the note to his return, day-to-day and stale notes not, skaters never, and one on no NHL roster out until he plays; then the routes - the search and a plan carrying an unprojected player, and free-agent goalies' shares of their team's games; a real imported rookie listed once, a plan sent his stand-in valuing him on his games under Combined and Season to date, the free agents listing him once with his form, and his card by either id |
-| `test_stat_sourcing.py` | Stat Sourcing: opening the day after the last team's fifth game (and the preview opening it early), rewritten rows reading back through `daily_value` as the season rate (per start, GAA over seconds), no-game players kept on their projection, no goalie column on a skater, weights and draft-board rank left on the projections; Combined weighting each stat k to n (goals barely moved by four games, faceoffs a good part of the way, a long season outweighing any projection), points and saves built from their blended parts, every measured k used; the Free Agents table's lines and shading on each source and the recommendations ranking on it (the projections' pick projected, the hot hand's on his season); then a goalie's relief outings left out of the sums, and the routes - planning with each, the free agent pool's lines moving with the source while its draft-board rank does not, refusing Season to date before it opens with the date while Combined plans, and refusing an unknown source |
+| `test_stat_sourcing.py` | Stat Sourcing: opening the day after the last team's fifth game (and the preview opening it early), rewritten rows reading back through `daily_value` as the season rate (per start, GAA over seconds), no-game players kept on their projection, no goalie column on a skater, weights left on the projections; Combined weighting each stat k to n (goals barely moved by four games, faceoffs a good part of the way, a long season outweighing any projection), points and saves built from their blended parts, every measured k used; the Free Agents table's lines and shading on each source and the recommendations ranking on it (the projections' pick projected, the hot hand's on his season); then a goalie's relief outings left out of the sums, and the routes - planning with each, the free agent pool's lines and season rank moving with the source, refusing Season to date before it opens with the date while Combined plans, and refusing an unknown source |
 | `test_week_planner.py` | standalone mode: out players counted but unseated, idle nights, backup-only goalie odds balanced over the whole team, points values; against an opponent, odds that follow the margin (inverse categories, banked deficits, points), and a lineup that starts the grinder over the sniper once goals are lost; planned moves by date; free agents — rostered players never suggested, drops from season value and never an Out player, and the gain shown equal to re-planning the week; manual nights kept as set, reported and never refilled, held fixed under matchup weighting and in the free-agent search; each player's nights, next week and heat; GAA and save percentage projected with odds that count in expected wins, the week so far turning them, their parts never shown or totalled, and lineups unchanged by them; the goalie minimum forfeiting every goalie category (a tie when both fall short), zeroing a points league's goalie points, and making a free goalie worth what reaching it saves; then the routes on real data including every 400, rank and form on every player, malformed manual nights dropped, the free agent pool route, and the Matchup tab and Goalie Planning projecting the same ratios |
+| `test_week_insights.py` | Week Insights: on a stub week worked out by hand, the better player dropped on Tuesday beating the lesser one on Wednesday, the gain equal to the hand sum, needed / covered / spare-from nights, next week turning the pickup, further moves each worth it, planned moves and Out players respected; Yahoo's pickup numbers matched to NHL ids; then the routes, a gain equal to the Free Agents tab's for the same move, past nights left out, and trending without Yahoo |
 | `test_goalie_planning.py` | goalie planning with no database: minutes recovered exactly from GA and GAA and never assumed to be an hour, the measured minutes curve, a pull as a variant outside the distribution and its lopsided cost to GAA, and limits that move with the opponent |
 | `test_goalie_minimum.py` | the goalie minimum with no database: Yahoo's appearances taken as given and otherwise estimated (and said to be), a tandem seated on one night one chance at an appearance, the chance exact against brute force, and the forfeit by Yahoo's rule - the opponent short, you win every goalie category; you short, you lose them; both short, a tie |
 | `test_goalie_ratios.py` | the matchup's GAA and save percentage with no database: the week so far read as Goalie Planning reads it (a week of shutouts by its shots), seated goalies per start, ratios from summed parts, a start in doubt adding nothing when it would play to the side's GAA, banked minutes diluting the rest, the spread within 10% of a simulation of the model, and odds the lower-is-better way for GAA with none for a side that has no goaltending |
