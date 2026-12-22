@@ -13,7 +13,7 @@ Exits non-zero if any suite fails, so it is usable as a CI step.
 
 Author - Jason Druckenmiller
 Created - 9/7/2026
-Updated - 10/1/2026
+Updated - 12/22/2026
 """
 
 import subprocess
@@ -44,6 +44,7 @@ TESTS = [
     "test_bench_points.py",
     "test_transaction_results.py",
     "test_trade_results.py",
+    "test_luck.py",
     "test_player_form.py",
     "test_goalie_planning.py",
     "test_goalie_ratios.py",

@@ -12,7 +12,7 @@ callers turn into the bookmarklet steps.
   which are display-only (GA, SV, SA beside GAA and SV% in many leagues), the
   roster slots, the season's dates and weeks.
 - **A week's scoreboard** (`/scoreboard;week=N`): its dates, who played whom,
-  and each team's totals.
+  each team's totals, and which team Yahoo gave each category to.
 - **A day's rosters with that day's stats**
   (`/teams/roster;date=D/players/stats;type=date;date=D`): every team's slot for
   each player on day D, his eligible positions and his stats - `-` for no game.
@@ -31,7 +31,7 @@ value None where Yahoo shows `-`.
 
 Author - Jason Druckenmiller
 Created - 9/30/2026
-Updated - 10/3/2026
+Updated - 12/22/2026
 """
 
 import json
@@ -165,10 +165,16 @@ def settings(league_id, test=False, session=None):
 
 
 def scoreboard(key, week, session=None):
-    """{week, start, end, status, playoffs, matchups: [{teams, names, totals}]}."""
+    """
+    {week, start, end, status, playoffs, matchups: [{teams, names, totals,
+    winners}]}. `winners` is Yahoo's own verdict per stat id, a team number or
+    None for a tie: it is decided on unrounded ratios and after any goalie
+    minimum forfeit, neither of which the totals show.
+    """
     cache_key = f"{key}|week|{week}"
     cached = _cached(cache_key)
-    if cached:
+    # A week stored before winners were kept (12/22/2026) is read once more
+    if cached and all("winners" in m for m in cached["matchups"]):
         return cached
     content = get_json(f"/league/{key}/scoreboard;week={week}", session)["league"]["scoreboard"]
     matchups, start, end, status, playoffs = [], None, None, None, False
@@ -186,7 +192,10 @@ def scoreboard(key, week, session=None):
             names[num] = team.get("name")
             totals[num] = {str(s["stat"]["stat_id"]): number(s["stat"].get("value"))
                            for s in (team.get("team_stats") or {}).get("stats", []) if s.get("stat")}
-        matchups.append({"teams": teams, "names": names, "totals": totals})
+        verdicts = [w.get("stat_winner") or {} for w in matchup.get("stat_winners") or []]
+        winners = {str(v["stat_id"]): _team_number(v.get("winner_team_key"))
+                   for v in verdicts if v.get("stat_id") is not None}
+        matchups.append({"teams": teams, "names": names, "totals": totals, "winners": winners})
     payload = {"week": int(content.get("week") or week), "start": start, "end": end,
                "status": status, "playoffs": playoffs, "matchups": matchups}
     if status == "postevent":
