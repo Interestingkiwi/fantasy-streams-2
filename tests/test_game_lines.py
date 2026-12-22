@@ -15,7 +15,7 @@ Then, against the database, what the nightly job has actually written.
 
 Author - Jason Druckenmiller
 Created - 10/1/2026
-Updated - 10/1/2026
+Updated - 12/22/2026
 """
 
 import os
@@ -150,8 +150,9 @@ check("a few seconds of power play make no units",
 # --------------------------------------------------------------------------
 print("\n=== 4. the summary the roster view shows ===")
 
-original = gl.recent
+original = gl.recent, gl.team_games
 try:
+    gl.team_games = lambda season: {}
     gl.recent = lambda ids, season, games=None: {'5': [
         {'gameDate': '2026-10-03', 'line': 3, 'unit': 'F', 'ppUnit': None, 'teamPpSeconds': 0},
         {'gameDate': '2026-10-01', 'line': 2, 'unit': 'F', 'ppUnit': 2, 'teamPpSeconds': 200},
@@ -160,8 +161,27 @@ try:
     check("his line is the one he played on last", summary['line'] == 3 and summary['date'] == '2026-10-03')
     check("his unit is from his last game that had a power play - a night without one says nothing",
           summary['ppUnit'] == 2 and summary['ppDate'] == '2026-10-01', summary)
+
+    # AAA played on the 1st, 3rd, 5th and 7th; BBB on the 3rd and 9th
+    gl.team_games = lambda season: {
+        'AAA': {('2026-10-01', 11), ('2026-10-03', 13), ('2026-10-05', 15), ('2026-10-07', 17)},
+        'BBB': {('2026-10-03', 14), ('2026-10-09', 19)}}
+    line = {'line': 1, 'unit': 'F', 'ppUnit': 1, 'teamPpSeconds': 200}
+    gl.recent = lambda ids, season, games=None: {
+        'regular': [{**line, 'teamAbbrev': 'AAA', 'gameDate': '2026-10-07', 'gameId': 17}],
+        'scratched': [{**line, 'teamAbbrev': 'AAA', 'gameDate': '2026-10-03', 'gameId': 13}],
+        'returned': [{**line, 'teamAbbrev': 'AAA', 'gameDate': '2026-10-07', 'gameId': 17},
+                     {**line, 'teamAbbrev': 'AAA', 'gameDate': '2026-10-01', 'gameId': 11}],
+        'traded': [{**line, 'teamAbbrev': 'BBB', 'gameDate': '2026-10-09', 'gameId': 19},
+                   {**line, 'teamAbbrev': 'AAA', 'gameDate': '2026-10-01', 'gameId': 11}]}
+    summary = gl.latest(['any'], 2026)
+    check("a player in his team's latest game is current", summary['regular']['missed'] == 0)
+    check("one who has not played since counts every team game he missed, and keeps his line",
+          summary['scratched']['missed'] == 2 and summary['scratched']['line'] == 1, summary['scratched'])
+    check("back in the lineup, he is current again", summary['returned']['missed'] == 0)
+    check("a traded player is judged on the team he last played for", summary['traded']['missed'] == 0)
 finally:
-    gl.recent = original
+    gl.recent, gl.team_games = original
 
 
 # --------------------------------------------------------------------------

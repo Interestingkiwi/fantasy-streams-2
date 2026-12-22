@@ -55,7 +55,7 @@ so a game whose shift chart is not posted yet is simply tried again tomorrow.
 
 Author - Jason Druckenmiller
 Created - 10/1/2026
-Updated - 10/1/2026
+Updated - 12/22/2026
 """
 
 import argparse
@@ -404,20 +404,57 @@ def recent(player_ids, season, games=None):
     return found
 
 
+def team_games(season):
+    """
+    {team: {(gameDate, gameId)}} for the games with lines this season. Read from
+    the lines rather than the results: a game whose shift chart is not posted
+    yet has a row for nobody, and must not read as everybody missing it.
+    """
+    if not season:
+        return {}
+    try:
+        rows = fetch_all(
+            'SELECT DISTINCT "teamAbbrev", "gameDate", "gameId" FROM player_game_lines '
+            'WHERE "gameId" >= :first AND "gameId" < :next',
+            {'first': season * 1_000_000, 'next': (season + 1) * 1_000_000})
+    except Exception:                             # noqa: BLE001
+        log.warning('No player_game_lines yet - no team games to read.')
+        return {}
+    games = {}
+    for row in rows:
+        games.setdefault(row['teamAbbrev'], set()).add((row['gameDate'], row['gameId']))
+    return games
+
+
+def missed_since(row, games):
+    """
+    How many games his team has played since `row`, his last one: 0 when he
+    played its most recent. A scratch, a player sent down or one who is hurt
+    keeps the line he last had, which is someone else's by now. `games` is
+    `team_games`; the team is the one he last played for.
+    """
+    last = (row.get('gameDate'), row.get('gameId'))
+    return sum(1 for game in games.get(row.get('teamAbbrev'), ()) if game > last)
+
+
 def latest(player_ids, season):
     """
-    {playerId: {line, unit, date, ppUnit, ppDate}}: his line in his last game,
-    and his power-play unit in his last game his team had a power play - a
-    night without one says nothing about which unit he is on.
+    {playerId: {line, unit, date, ppUnit, ppDate, missed}}: his line in his last
+    game, and his power-play unit in his last game his team had a power play - a
+    night without one says nothing about which unit he is on. `missed` is his
+    team's games since his last (`missed_since`); above 0, both are out of date.
     """
     summary = {}
-    for player, rows in recent(player_ids, season).items():
+    found = recent(player_ids, season)
+    games = team_games(season) if found else {}
+    for player, rows in found.items():
         last = rows[0]
         powered = next((r for r in rows if (r.get('teamPpSeconds') or 0) >= MIN_TEAM_PP_SECONDS), None)
         summary[player] = {
             'line': last.get('line'), 'unit': last.get('unit'), 'date': last.get('gameDate'),
             'ppUnit': powered.get('ppUnit') if powered else None,
             'ppDate': powered.get('gameDate') if powered else None,
+            'missed': missed_since(last, games),
         }
     return summary
 

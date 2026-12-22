@@ -25,7 +25,7 @@ starts, not as a percentage.
 
 Author - Jason Druckenmiller
 Created - 10/1/2026
-Updated - 10/12/2026
+Updated - 12/22/2026
 """
 
 from datetime import date, timedelta
@@ -92,10 +92,11 @@ def game_log(games, lines_by_game, limit=LOG_GAMES):
     return log
 
 
-def lines_summary(rows, names, opponents):
+def lines_summary(rows, names, opponents, missed=0):
     """
     His line in his last game and his line game by game, from `game_lines`
     rows newest first. `names` is {playerId: name}; `opponents` {gameId: team}.
+    `missed` is how many games his team has played since his last one.
     None with no rows.
     """
     if not rows:
@@ -116,7 +117,7 @@ def lines_summary(rows, names, opponents):
     powered = next((r for r in rows if (r.get('teamPpSeconds') or 0) > 0), None)
     return {
         'date': last.get('gameDate'), 'opponent': opponents.get(last.get('gameId')),
-        'unit': last.get('unit'), 'line': last.get('line'),
+        'unit': last.get('unit'), 'line': last.get('line'), 'team': last.get('teamAbbrev'), 'missed': missed,
         'lineMates': [person(p, shared.get(int(p))) for p in last.get('lineMates') or []],
         'lineSeconds': last.get('lineSeconds'),
         'evenSeconds': last.get('evenSeconds'),
@@ -247,12 +248,13 @@ def week_games(team, schedule, start, end, team_stats, goalie):
 
 
 def card(player_id, projection, games, line_rows, names, schedule, team_stats,
-         today, start=None, end=None, injury=None, through=None):
+         today, start=None, end=None, injury=None, through=None, missed=0):
     """
     Everything the player modal shows for one player. `projection` is his
     `final_projections` row (or None), `games` his `player_game_stats` rows for
     the season oldest first, `line_rows` his `game_lines` rows newest first,
-    `through` the last night in `player_game_stats`.
+    `through` the last night in `player_game_stats`, `missed` his team's games
+    since his last (`game_lines.missed_since`).
     """
     last_team = games[-1].get('teamAbbrev') if games else None
     team = last_team or (projection or {}).get('teamAbbrevs')
@@ -272,7 +274,7 @@ def card(player_id, projection, games, line_rows, names, schedule, team_stats,
         'stats': season_stats.windows(games) if games else None,
         'projection': projection_line(projection),
         'log': game_log(games, lines_by_game),
-        'lines': None if goalie else lines_summary(line_rows, names, opponents),
+        'lines': None if goalie else lines_summary(line_rows, names, opponents, missed),
         'starts': goalie_usage(games, team, schedule, today, through) if goalie and team else None,
         'week': week_games(team, schedule, start, end, team_stats, goalie),
     }

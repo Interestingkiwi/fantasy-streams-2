@@ -17,7 +17,7 @@ rows. What is pinned is what a reader could be misled by:
 
 Author - Jason Druckenmiller
 Created - 10/1/2026
-Updated - 10/1/2026
+Updated - 12/22/2026
 """
 
 import os
@@ -207,6 +207,8 @@ check("his PP unit is from his last game with a power play",
 check("an unnamed mate is still listed, by number", summary['pp']['mates'][1]['name'] == '#15')
 check("a game his team had no power play says so rather than claiming no unit",
       summary['history'][0]['ppUnit'] is None and summary['history'][0]['teamPp'] is False)
+check("a player in his team's latest game has missed none; one who was not carries how many",
+      summary['missed'] == 0 and pc.lines_summary(line_rows, {}, {}, missed=3)['missed'] == 3)
 check("no lines, no summary", pc.lines_summary([], {}, {}) is None)
 
 log = pc.game_log(season(12), {})

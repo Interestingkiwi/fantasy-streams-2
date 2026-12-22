@@ -934,7 +934,9 @@ Built to the old site's Lineups roster view. From the top:
   H/A for his next game, his draft-board rank, and his unadjusted per-game line
   shaded against the pool. A goalie's name carries his share of starts, and a
   skater's the old site's `L1 · PP1` badge (`game_lines.latest`: his line last
-  game, and his unit the last game his team had a power play).
+  game, and his unit the last game his team had a power play). The badge is
+  dashed grey once he has missed his team's latest game - see *Lines from
+  shift charts*.
 - **Every name opens his card**, and so do the trend, PP% and opponents cells
   and the line badge, each on its own tab — see *The player card*.
 - **The nightly grid**, one table, which can now be **edited by hand**.
@@ -2012,6 +2014,14 @@ his team's PP seconds), not the ~730 shifts behind it. The nightly job fills
 any game in the look-back without lines, so a chart not posted yet is tried
 again the next night; `python game_lines.py --start --end` backfills.
 `game_lines.latest()` gives the roster badge; `recent()` the card.
+
+**A line he no longer has is marked, not hidden** (12/22/2026). A scratch, a
+player sent down or one who is hurt keeps the line of his last game, so a
+call-up who filled in for a night read `L1 · PP1` for weeks. `missed` counts
+his team's games since his last (`missed_since`, for the team he last played
+for); above 0 the badge turns dashed grey and the card says how many he
+missed. Team games are read from `player_game_lines` itself, so a shift chart
+not posted yet does not read as everyone missing the game.
 
 ### Stat Sourcing (`stat_sourcing.py`)
 

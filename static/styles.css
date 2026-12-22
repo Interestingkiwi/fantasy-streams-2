@@ -12,7 +12,7 @@
  *
  * Author - Jason Druckenmiller
  * Created - 7/3/2026
- * Updated - 10/1/2026
+ * Updated - 12/22/2026
  */
 
 :root {
@@ -277,6 +277,21 @@ input.terminal {
 .line-badge:focus-visible {
     background-color: #991B1B;
     text-decoration: none;
+}
+
+/* He missed his team's latest game, so the line and unit are out of date.
+   Dashed as well as grey, so it does not rest on telling the colours apart. */
+.line-badge-stale {
+    background-color: transparent;
+    color: #9CA3AF;
+    outline: 1px dashed #6B7280;
+    outline-offset: -1px;
+}
+
+.line-badge-stale:hover,
+.line-badge-stale:focus-visible {
+    background-color: #374151;
+    color: #E5E7EB;
 }
 
 /* --- Sticky table header --------------------------------------------------- */
